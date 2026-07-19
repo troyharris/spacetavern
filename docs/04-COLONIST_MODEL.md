@@ -1,0 +1,68 @@
+# 04 — Colonist Model
+
+Status: Draft v0.1 (2026-07-19)
+
+A colonist is a row of small numbers plus a growing body of text. The numbers drive the simulation; the text drives the storytelling. Both persist forever (pillar P2).
+
+## Stat block (authoritative, sim-owned)
+
+| Field | Type | Notes |
+|---|---|---|
+| id | stable id | never reused, even after death/departure (post-MVP) |
+| name, age, pronouns | identity | generated at game creation |
+| job | enum-ish string | e.g. geologist, med-tech, hauler, comms, admin, botanist |
+| wage_rate | number | multiplied by colony wage index on paydays |
+| cash | number | disposable money; drinks come out of this |
+| sociability | 0–100 trait | baseline pull toward the tavern |
+| temperament traits | small fixed set | e.g. `hot_headed`, `melancholy`, `gregarious`, `private`, `romantic`, `stoic` — 2–3 per colonist, drawn from a curated list; traits bias arrival, drinking, and beat casting |
+| mood | −100..100 | drifts per tick/day; bounded deltas only |
+| intoxication | 0–5 | resets overnight |
+| health_flags | set | e.g. `injured_leg(heals_day_34)`, `chronic_cough`; MVP keeps these as flavor + attendance modifiers, not a medical system |
+| status | enum | `active` (MVP); `departed`, `deceased` (post-MVP) |
+| presence | derived | in tavern or not, arrival tick, planned stay |
+
+Relationship scores live in their own table (`05-RELATIONSHIPS_AND_MEMORY.md`).
+
+## Text block (AI-authored, sim-validated)
+
+| Field | Written by | Purpose |
+|---|---|---|
+| backstory | generation-time AI call | 100–150 words, fixed after creation |
+| bio_facts | effects (`update_bio_fact`) | short bullet facts that are *currently true* ("estranged from a daughter on Mars", "owes Dmitri money"); the working characterization used in prompts |
+| diary | summarization pipeline | rolling narrative memory of their time on the colony (`05-RELATIONSHIPS_AND_MEMORY.md`) |
+| memories | effects (`add_memory`) | discrete salient events with importance scores |
+
+The split matters: prompts are assembled from **stat block + bio_facts + hot memories + relevant relationship lines**, never from the full history. Text fields have hard length caps enforced at validation.
+
+## Casting: how colonists get into stories
+
+The scheduler casts beats using deterministic signals: who is present, extreme moods, tense or warm relationship pairs, active flags (grieving, indebted, newly promoted), and recency (spotlight rotation so the same three regulars don't monopolize drama). Traits act as casting hints — `hot_headed` colonists surface for conflict beats, `romantic` ones for courtship beats.
+
+## The player character
+
+The player is **not** a full colonist. They have: name, backstory (written or AI-drafted at game start), tavern cash (= the business), and a reputation score plus per-colonist relationship lines. No mood/health/wage simulation at MVP. (Flagged in `OPEN_QUESTIONS.md` — a player stat block is a possible future feature.)
+
+## Lifecycle
+
+- **Creation:** at new-game time, 25 colonists are generated — stats rolled deterministically from the game seed; names/backstories/bio seeds via a generation-time AI call, validated against schema (uniqueness, length, tone). The **slice uses a hand-authored starter cast of ~5** so slice quality doesn't depend on the generator.
+- **Play:** stats move only through the sim reducer; text moves only through validated effects and the summarization pipeline.
+- **Death / departure (post-MVP):** rare, high-tier events. The colonist's record freezes (status change, diary closes with a final entry); a replacement colonist is generated and arrives on a supply ship a few days later, with hooks referencing the vacancy. Never in MVP: bankruptcy is the only ending, and no colonist dies before the systems to honor it (funerals, grief modifiers, replacement flow) exist.
+- **Portraits:** the model reserves a nullable `portrait_ref` field now; art comes later (`decisions/ADR-0006-portraits-deferred.md`).
+
+## Scope tiers
+
+- **Slice:** hand-authored cast of ~5; stat block + backstory + bio_facts; no health flags, no paydays.
+- **MVP:** generated cast of 25, full stat block, memories + diary, health flags as modifiers.
+- **Future:** deaths/departures/replacements, deeper health, jobs affecting colony economy output, player stat block.
+
+## Assumptions
+
+- Trait list is curated and fixed (roughly 10–14 traits); the AI may not invent traits.
+- Ages/jobs are cosmetic-plus-modifiers at MVP (job affects wage and flavor, not a labor simulation).
+- 25 colonists is the fixed roster size at MVP; population change is post-MVP.
+
+## Unresolved
+
+- Final trait list and their exact sim modifiers.
+- Whether romance orientation/preferences are explicit generated fields or left implicit to the narrator within tone rules (interacts with `05` and `08`).
+- Job roster and its mapping to shift patterns (interacts with `03`).

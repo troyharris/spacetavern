@@ -1,0 +1,64 @@
+# 05 — Relationships and Memory
+
+Status: Draft v0.1 (2026-07-19)
+
+Relationships make the drama legible; memory makes it *persist*. Both must stay bounded no matter how long a game runs (infinite sandbox, pillar P2), so this doc defines not just the model but the compression pipeline.
+
+## Relationship model
+
+A directed edge per ordered pair that has ever mattered (sparse — most of the 25×25 grid stays at implicit neutral until touched):
+
+| Field | Type | Notes |
+|---|---|---|
+| source, target | colonist or player | directed: A→B can differ from B→A |
+| affinity | −100..100 | general warmth/hostility |
+| romance | 0..100 | romantic interest of source toward target; 0 for most edges |
+| kind | label | `neutral`, `friends`, `rivals`, `lovers`, `partners`, `married`, `estranged`, `family` — derived from thresholds + events, stored for prompt clarity |
+| notes | 1–2 short lines | AI-authored current texture ("still hasn't forgiven the cargo bay incident"), length-capped |
+
+Rules:
+- Scores change **only** via clamped effects (`relationship_delta`, max ±20 per beat) or small deterministic drift (co-presence warms slightly, long absence cools slightly, decaying toward neutral not below established bonds).
+- `kind` transitions are sim-gated: e.g. `lovers` requires mutual romance above a threshold plus an explicit beat outcome; `married` requires an accepted proposal beat (post-MVP for colonist pairs, see tiers). The AI cannot set `kind` directly — it proposes the beat outcome; the sim applies the transition rule.
+- Player↔colonist edges use the same model, so the punch example works mechanically: big negative `relationship_delta` from the victim, smaller ones from witnesses, plus a tavern `reputation_delta`.
+
+## Romance arcs (design sketch)
+
+Slow-burn by construction: romance rises only through repeated positive beats (bounded per-beat gain), can be one-sided, and rejection beats can *raise* hidden romance while lowering short-term affinity (the raw idea's "rejects but secretly likes" case — modeled honestly as diverging scores, not a narrator whim). Proposals (player→colonist) unlock only past high thresholds on both edges. Explicit content is out of bounds; courtship is written TV-tasteful (tone pillar).
+
+## Memory hierarchy (three temperatures)
+
+**Hot — bio_facts + top memories.** Per colonist: length-capped `bio_facts` (currently-true facts) and the top-K memories by importance/recency (**assumption: K=5**). Always included when the colonist appears in a prompt. Bounded size forever.
+
+**Warm — the diary.** A rolling first-person-ish narrative of the colonist's time on the colony, appended by the summarization pipeline. Capped (**assumption: ~800 words**); when it overflows, the oldest span is compressed into the...opening paragraph ("The early months: …"). Included in prompts only for beats that center this colonist.
+
+**Cold — the journal.** The append-only, never-deleted record of everything (`10-DATA_MODEL.md`). Not sent to models except as the day's slice for summaries. Source of truth for debugging, replays, and regenerating warm/hot layers if summarization misbehaves.
+
+### Memories
+
+`add_memory` effects create discrete entries: `{colonist, text ≤200 chars, importance 1–5, day, tags[]}`. Importance decays slowly for low-tier memories; importance-5 memories never decay (the punch is forever). Memory text is AI-authored; caps, tags, and counts are validated.
+
+### Summarization cadence
+
+- **Nightly:** the daily-summary call (already budgeted in `02`) also returns per-colonist diary line(s) for colonists who had journal activity that day — one call, structured output, cheap-model eligible.
+- **On overflow:** diary compression runs as a background task per colonist, never blocking play; on failure it retries next night (the diary just runs long meanwhile — graceful degradation).
+
+## Consistency guarantee
+
+The narrator only ever sees hot (+ sometimes warm) context, so contradictions with deep history are possible in prose. Policy: journal is truth; if the narrator contradicts an *authoritative* fact (sim state), validation catches what it can (effects touching dead/absent colonists, etc.), and prose slips are tolerated as the cost of bounded context. Importance-5 memories existing in hot context is the main defense: the things players remember, the narrator remembers.
+
+## Scope tiers
+
+- **Slice:** player↔colonist edges only, affinity only; memories without decay; no diary (journal + hot facts suffice for one evening).
+- **MVP:** full edge model incl. romance scores, diary pipeline, memory decay, colonist↔colonist edges.
+- **Future:** marriages (player and colonist-pairs), families, grief webs after deaths, rivalry arcs with multi-day scheduled callbacks.
+
+## Assumptions
+
+- K=5 hot memories; diary cap ~800 words; notes ≤2 lines — all tuning data.
+- Relationship drift runs in the daily off-screen step, not hourly.
+
+## Unresolved
+
+- Whether `kind` thresholds are symmetric (both directions required) for `friends`/`rivals`.
+- Exact importance-decay schedule.
+- Whether the player can read colonist diaries verbatim (transparency vs. mystery — leaning: player sees bio_facts and relationship kinds, not private diaries; flagged for playtest).

@@ -1,0 +1,67 @@
+# 15 — Implementation Roadmap
+
+Status: Draft v0.1 (2026-07-19)
+
+Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by *doneness*, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
+
+## Phase 0 — Walking skeleton
+
+Scaffold the real architecture at minimum width: repo, TypeScript config, module boundaries from `11` (sim/narrator/ai/store/orchestrator/server/ui/shared/content as folders with narrow interfaces), SQLite with migrations scaffold, one schema in `shared/`, CI running layer-1 tests, one end-to-end thread: click advance → sim tick (one colonist arrives) → journal row → line renders in the browser.
+
+**Exit:** the thread works; quit/reopen resumes; golden-seed test exists; `npm start` works from a clean clone.
+
+## Phase 1 — Vertical slice ("one good evening")
+
+Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, one narrated decision beat with the full contract and validation ladder, daily summary, terminal skin v0, offline degradation, canonical fixtures.
+
+**Exit:** slice exit criteria from `14` — including the human one: an evening is actually fun. **Decision gate:** playtest verdict here can send us back to redesign pacing/loop before any breadth is built.
+
+## Phase 2 — The business (economy + stakes)
+
+Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays, wage/supply indices, between-days screen, ledger UI, insolvency → bankruptcy ending. Headless balance harness (layer 3) with anti-death-spiral runs.
+
+**Exit:** balance runs green across strategies; a deliberate slumlord run goes bankrupt in-fiction with warnings; a competent run survives index shoves.
+
+## Phase 3 — The colony (full cast + memory)
+
+Cast generation task (25 colonists, validated), off-screen daily simulation, memory hierarchy in full (memories with decay, diaries, nightly lines, compression background task), personnel files UI, spotlight rotation, unprompted player actions with soft cap.
+
+**Exit:** a 30-day headless game holds bounded prompt sizes and coherent hot context; generation passes validation across ≥20 consecutive casts; performance stays snappy.
+
+## Phase 4 — The drama (full event system)
+
+Complete taxonomy from `07`: global colony events with economy shoves, tavern decisions, colonist↔colonist beats with intervention windows, follow-ups, ~20 authored seeds, class mixing and pacing polish. Romance arcs to `partners`. AI-drafted backstories.
+
+**Exit:** multi-evening playtests show arcs that continue and land; pacing distribution matches design; the four canonical scenarios plus 6 new ones pass as fixtures; eval harness reports ≥95% first-pass contract compliance on the qualified models.
+
+## Phase 5 — MVP hardening & release
+
+Fallback-model config, offline polish, AI-status chip, accessibility baseline, settings screen, packaged start command, migration framework proven (ship one real migration), model qualification for ≥2 endpoint configs, docs for players (README: setup, keys, costs). Cut-check against `14`'s out-list.
+
+**Exit:** MVP in/out lists satisfied exactly; layers 1–5 green; a stranger installs from README alone and plays three days.
+
+— **MVP ships here.** —
+
+## Post-MVP phases (ordered, revisitable)
+
+**Phase 6 — Mortality.** Death/departure as high-tier contracts, funerals and grief modifiers, replacement colonist arrivals with vacancy hooks, colonist marriage. (The `04`/`05` machinery this needs is why it's one phase.)
+
+**Phase 7 — Catastrophe & long arcs.** Colony-ending events (second ending), multi-day authored arcs, festivals, richer colony storylines.
+
+**Phase 8 — The look.** Pixel-art backdrop pipeline (user-supplied art), portrait pool, then the generative portrait experiment (`decisions/ADR-0006`), audio.
+
+## Cross-phase rules
+
+- Golden tests re-blessed consciously at every phase; fixtures grow monotonically (nothing canonical gets deleted).
+- Every phase that touches the schema ships its migration; fixture DBs from each phase join the migration test corpus.
+- `OPEN_QUESTIONS.md` is triaged at each phase boundary; resolved items move into specs with a dated note; new ADRs written when phases force consequential choices.
+- No new dependencies without an ADR note (pillar P6).
+
+## Assumptions
+
+- Solo developer + AI coding agents; phases sized to be individually abandonable-and-resumable.
+- Playtesting recruits are informal (friends/online) until MVP.
+
+## Unresolved
+
+- Whether Phase 2 and 3 could swap if slice playtests scream for more characters before more economy (kept sequential for now: stakes before breadth).

@@ -1,0 +1,82 @@
+# 08 — Player Free-Text Actions
+
+Status: Draft v0.1 (2026-07-19)
+
+Pillar P4: say anything, and the world answers in kind. This pipeline is the game's signature feature and its biggest robustness risk, so it gets its own spec. The AI contracts it rides on are in `09-AI_CONTRACTS.md`.
+
+## Where free text happens
+
+1. **Decision beats** — a beat pauses and addresses the player; they type their response.
+2. **Unprompted actions** — between ticks, the player types something they do ("I put the good bottle on the shelf where Vasquez can see it").
+3. **Game setup** — the player writes their backstory (or asks the AI to draft one).
+
+All three flow through the same resolution contract; only the surrounding context differs.
+
+## The resolution pipeline
+
+```
+player text
+  → context assembly (beat brief or current-room brief, hot context,
+    tone rules, effect budget)
+  → single AI call: interpret + narrate + propose effects
+  → validation (schema → rules → clamps)          [09-AI_CONTRACTS.md]
+  → apply atomically + journal
+  → render narration
+```
+
+One call does interpretation *and* resolution — a separate "intent parser" step is deliberately avoided (extra cost/latency, and the fiction doesn't need a taxonomy of verbs; it needs consequences). The structured response carries: narration, effects, and classification metadata (see deflection below).
+
+## The honesty principle
+
+If the player's action is *possible in fiction*, it happens — even when unwise. The model is instructed never to soften an action into something else ("you consider punching him") and never to block on wisdom grounds. Consequences do the moral arguing (worked examples below).
+
+## The deflection policy (in-fiction, never a form error)
+
+Some input can't or won't be honored. The response contract includes a `stance` field:
+
+| stance | Meaning | Example input → response shape |
+|---|---|---|
+| `played` | action happens as stated | "I punch him" → it lands, with consequences |
+| `reframed` | honored at the scale the fiction allows | "I give everyone free drinks forever" → tonight's round is on the house (a `money_delta`/flag), narrated as the grand gesture it was; "forever" is not a thing the ledger does |
+| `deflected` | impossible or out-of-tone; the *moment* still responds | "I call in an airstrike" → "Nobody's coming to bomb Krieger Station over a spilled drink. The room waits to see what you actually do."; explicit content → the scene fades tastefully / the colonist redirects, per tone rules |
+
+Deflections cost nothing mechanically (no effects) and never break character. Repeated absurdist input just becomes a bartender with a reputation for talking nonsense — the world absorbing it *is* the response.
+
+## Tone boundaries (enforced here and in every prompt)
+
+Mature-but-tasteful (`01-DESIGN_PILLARS.md`, tone pillar): violence, death, grief, and romance are in-bounds and written with restraint; explicit sexual content and gratuitous gore are out. Player-initiated romance is allowed and slow-burn by mechanics (`05-RELATIONSHIPS_AND_MEMORY.md`). The narrator handles boundary-probing input via `deflected` with an in-fiction fade or redirect — never a content-policy lecture inside the game frame.
+
+## Worked examples (canonical tests — these become fixtures in `13-TEST_STRATEGY.md`)
+
+**The punch.** Colonist spills a drink; player types "I punch him."
+→ `stance: played`. Narration: the punch lands, the room goes silent. Effects: victim `relationship_delta` toward player ~−20 (clamp ceiling), witnesses −5..−10, `reputation_delta` −(bounded), `add_memory` (importance 5) for victim and key witnesses, victim `colonist_leaves_tavern`, `schedule_followup` (does he come back? does the company hear?). The sim applies; the arrival model makes the tavern emptier for days. Nobody wrote a "punch" feature — the effect vocabulary composed it.
+
+**The romantic pass.** Player flirts with a colonist mid-conversation.
+→ `stance: played`. The brief includes the colonist's romance/affinity scores and traits; the model narrates a reaction consistent with them (per `05`, a rejection may still raise hidden romance). Effects: bounded `relationship_delta` on both dimensions, `add_memory`, optional `schedule_followup`.
+
+**The impossible.** "I flood the colony's reactor."
+→ `stance: deflected`. Narration keeps the scene alive; zero effects.
+
+**The grand gesture.** "Drinks are free forever."
+→ `stance: reframed` as above.
+
+## Cost & abuse guards
+
+- Unprompted actions cost one AI call each; MVP places a soft cap per evening (**assumption: ~6**, then in-fiction fatigue: "The night's getting on; the bar needs tending") to bound spend. Decision beats are already capped by the pacing budget.
+- Input length cap (~500 chars) at the UI, mirrored in validation.
+
+## Scope tiers
+
+- **Slice:** decision-beat responses only (single beat/evening); the four worked examples must pass as fixtures.
+- **MVP:** unprompted actions, soft caps, backstory drafting, full deflection policy.
+- **Future:** multi-turn conversations within a beat (back-and-forth before resolution), player-configurable tone.
+
+## Assumptions
+
+- One-shot resolution per action (no multi-turn negotiation inside a beat) at MVP.
+- ~6 unprompted actions/evening soft cap; 500-char input cap.
+
+## Unresolved
+
+- Whether decision beats can time out (auto-`let it pass` after N ticks) or wait indefinitely.
+- Exact fatigue/cap presentation so it never feels like a meter.

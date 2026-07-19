@@ -1,0 +1,62 @@
+# 07 — Event System
+
+Status: Draft v0.1 (2026-07-19)
+
+Terminology (see `GLOSSARY.md`): a **beat** is a narrated dramatic moment in a tick; an **event** is the broader category including global colony events. The scheduler paces beats; the sim proposes candidates; the AI writes them (pillars P1, P3).
+
+## Event taxonomy
+
+| Class | Example | Player input? | AI call |
+|---|---|---|---|
+| **Ambient** | "Someone's welding torch flickers past the porthole. Okafor orders another swill." | no | none — template pool |
+| **Global colony event** | supply ship delayed; accident in shaft 2; company inspection announced | sometimes (a decision variant exists) | narrate + effects |
+| **Tavern decision** | health inspector at the door; two haulers want to run a card game; company rep demands a cut | yes — free text | narrate + resolve |
+| **Colonist↔player** | a regular confides in you; someone's had too many; a complaint about prices | yes — free text | narrate + resolve |
+| **Colonist↔colonist** | an argument flares; a quiet reconciliation; flirtation across the bar | optional intervention window | narrate + effects |
+
+Ambient content is *real content*: a curated, tagged template pool rendered from journal entries (arrivals, orders, weather, mood) with variable substitution. It costs nothing and guarantees P3 ("every tick shows life").
+
+## The scheduler (deterministic)
+
+Runs each tick after the sim step:
+
+1. **Budget check.** Each evening has a pacing budget (**assumption: 2–4 narrated beats**, drawn per-day from the seed, weighted toward 3). One narrated beat max per tick; never two heavy beats back-to-back (a cooldown tick after decision-class beats).
+2. **Candidate collection.** From the sim: tension pairs present (low/high affinity extremes, high romance), extreme moods, active flags (grieving, indebted, insolvency warnings), economy signals, and scheduled follow-ups whose day has come.
+3. **Selection.** Weighted draw from candidates with: class mixing (don't repeat the same class twice in a row), spotlight rotation (recently-featured colonists are down-weighted), and story-continuation bonus (follow-ups outrank fresh threads).
+4. **Casting & briefing.** The chosen candidate becomes a **beat brief**: class, participants, the sim facts that caused it, relevant hot context, and the effect budget the resolution may spend (`09-AI_CONTRACTS.md`). The brief — not the model — defines what the beat is *about*.
+
+Global colony events are scheduled at day granularity (end-of-day roll, weighted by recent-event drought and economy state) and surface either as morning news or as an in-evening beat.
+
+## Follow-ups: how storylines continue
+
+Resolutions may include a `schedule_followup` effect: `{hint, participants, earliest_day, expires_day}`. Follow-ups are first-class candidates with priority — this is the mechanism that turns one-off beats into arcs (the rejected pass that warms over weeks; the debt that comes due). Expired follow-ups die silently. The hint text is AI-authored, length-capped, and included in the eventual beat brief.
+
+## Decision beats and intervention windows
+
+- **Decision beats** pause the tick awaiting player free text (`08-PLAYER_ACTIONS.md`). The player may always explicitly *let it pass* — inaction is a valid, consequential choice (narrated as such).
+- **Colonist↔colonist beats** resolve autonomously by default, but some expose an intervention window: the narration ends with the situation open ("Dmitri's fist is already clenched—"), and the player has one tick to act unprompted before the follow-up beat auto-resolves it next tick.
+
+## Authored vs. generated content
+
+Beat *briefs* are structured data; narration is generated. A library of **authored event seeds** (hand-written brief templates: the inspector, the card game, payday brawls, homesick karaoke night) gives quality floors and tone anchors, mixed with **systemic candidates** derived purely from sim state. MVP target: **assumption — ~20 authored seeds** across classes, growable as pure content.
+
+## Failure behavior
+
+If narration/resolution fails after the retry ladder (`09-AI_CONTRACTS.md`): the beat downgrades — a template line acknowledges the moment generically, no effects apply, and the candidate returns to the pool with a cooldown. The evening never blocks on a dead API (core principle).
+
+## Scope tiers
+
+- **Slice:** ambient pool + one colonist↔player beat class from authored seeds; scheduler is a stub (fire one beat mid-evening).
+- **MVP:** full taxonomy, full scheduler, follow-ups, ~20 authored seeds, global events.
+- **Future:** multi-day authored arcs, catastrophe events, colony-wide festivals, rumor propagation.
+
+## Assumptions
+
+- 2–4 narrated beats/evening; one per tick max; ~20 authored seeds at MVP.
+- Intervention windows are one tick long.
+
+## Unresolved
+
+- Whether global events can also demand immediate decisions at MVP or are news-only until post-MVP.
+- Candidate weight formula details (slice tuning).
+- How many follow-ups may be live simultaneously (cap needed to avoid arc pileup — proposal: 5).
