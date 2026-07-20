@@ -22,7 +22,6 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 - [ ] Streaming narration at MVP or post-MVP? SSE plumbing exists either way. (`09`, `11`)
 - [ ] `ai_log`: full prompts or template refs + variables (size/privacy trade; leaning: refs). (`10`)
 - [ ] JSON columns vs. relational columns final split (finalize at slice; bias: relational for hot sim queries). (`10`)
-- [ ] Monorepo layout: single package vs. npm workspaces (decide at Phase 0; bias: single package). (`11`)
 - [ ] Golden journals stored in-repo vs. regenerated (bias: in-repo). (`13`)
 - [ ] Shift schedules: modeled at MVP, or all colonists off-shift in the evening? (`03`)
 - [ ] Witness effects: how much is deterministic vs. effect-driven? (`03`)
@@ -52,3 +51,4 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 ## Resolved (dated)
 
 - 2026-07-19 — Twelve interview decisions locked; see `decisions/` ADRs 0001–0006. Notables: sim-authoritative constrained effects (ADR-0002), continuous persistence/no save-scumming (ADR-0003), OpenAI-compatible provider boundary (ADR-0004), quality-first tiering (ADR-0005), text-only MVP/portraits deferred (ADR-0006), bankruptcy-only MVP ending (`06`, `14`), slice = one evening/5 colonists (`14`).
+- 2026-07-19 — Monorepo layout: single npm package, not workspaces (Phase 0 scaffold; see `11` and ADR-0001's dated note).

@@ -1,0 +1,136 @@
+[
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 1,
+    "rngPositions": {
+      "arrivals": 7
+    }
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 3,
+    "name": "Reyes"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 2,
+    "rngPositions": {
+      "arrivals": 12
+    }
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 2,
+    "name": "Dmitri"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 4,
+    "name": "Chen"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 3,
+    "rngPositions": {
+      "arrivals": 15
+    }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 4,
+    "rngPositions": {
+      "arrivals": 17
+    }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 3,
+    "name": "Reyes"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 5,
+    "rngPositions": {
+      "arrivals": 21
+    }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 2,
+    "name": "Dmitri"
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 4,
+    "name": "Chen"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 6,
+    "rngPositions": {
+      "arrivals": 29
+    }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 3,
+    "name": "Reyes"
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 4,
+    "name": "Chen"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 7,
+    "rngPositions": {
+      "arrivals": 31
+    }
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 8,
+    "rngPositions": {
+      "arrivals": 34
+    }
+  },
+  {
+    "type": "colonist_arrived",
+    "colonistId": 2,
+    "name": "Dmitri"
+  }
+]

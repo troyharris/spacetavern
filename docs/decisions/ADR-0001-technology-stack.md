@@ -34,3 +34,9 @@ Solo developer building a local-first, text-heavy browser game, working heavily 
 - React commits us to its ecosystem weight; mitigated by keeping all game logic server-side and the UI thin.
 - Node LTS + browser is the only runtime requirement for players; no Docker, no services.
 - Exact package versions are pinned at Phase 0 scaffold time; adding any further dependency requires a note here or a new ADR (pillar P6).
+
+## Dated notes
+
+- 2026-07-19 — Phase 0 scaffold: pinned `express`, `better-sqlite3`, `zod`, `react`, `react-dom`
+  (+ dev tooling: `vite`, `vitest`, `tsx`, `eslint`/`typescript-eslint`, `prettier`); single-package
+  layout (see `docs/11` monorepo-layout resolution).

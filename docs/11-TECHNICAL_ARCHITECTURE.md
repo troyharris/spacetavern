@@ -78,5 +78,8 @@ One config file + env for secrets: `{ endpoints: {default: {baseUrl, apiKey}}, t
 
 ## Unresolved
 
-- Monorepo layout: single package with folders vs. npm workspaces (decide at scaffold time; bias: single package until it hurts).
 - Exact API surface (finalized alongside slice implementation).
+
+## Resolved (dated)
+
+- 2026-07-19 — Monorepo layout: single package (not npm workspaces), decided at Phase 0 scaffold. See `docs/OPEN_QUESTIONS.md` and ADR-0001's dated note.
