@@ -1,5 +1,10 @@
 import type Database from 'better-sqlite3';
 import { migration001Init } from './001-init.js';
+import { migration002Slice } from './002-slice.js';
+import { migration003ColonistsCompositeKey } from './003-colonists-composite-key.js';
+import { migration004ColonistProfile } from './004-colonist-profile.js';
+import { migration005PendingDaySummaries } from './005-pending-day-summaries.js';
+import { migration006AiLogAttempts } from './006-ai-log-attempts.js';
 
 export interface Migration {
   version: number;
@@ -8,7 +13,17 @@ export interface Migration {
 }
 
 // Forward-only, explicitly listed (no dynamic directory scanning) — new migrations append here.
-const MIGRATIONS: Migration[] = [migration001Init];
+const MIGRATIONS: Migration[] = [
+  migration001Init,
+  migration002Slice,
+  migration003ColonistsCompositeKey,
+  migration004ColonistProfile,
+  migration005PendingDaySummaries,
+  migration006AiLogAttempts,
+];
+
+/** The one authoritative application schema version used by migrations and new games. */
+export const CURRENT_SCHEMA_VERSION = MIGRATIONS.at(-1)?.version ?? 0;
 
 interface MigrationRow {
   version: number;
@@ -25,13 +40,16 @@ export function runMigrations(db: Database.Database): void {
   `);
 
   const appliedVersions = new Set(
-    (db.prepare('SELECT version FROM migrations').all() as MigrationRow[]).map((row) => row.version),
+    (db.prepare('SELECT version FROM migrations').all() as MigrationRow[]).map(
+      (row) => row.version,
+    ),
   );
 
   for (const migration of MIGRATIONS) {
     if (appliedVersions.has(migration.version)) continue;
     const apply = db.transaction(() => {
       migration.up(db);
+      db.prepare('UPDATE games SET schema_version = ?').run(migration.version);
       db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
         migration.version,
         migration.name,

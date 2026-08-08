@@ -1,41 +1,116 @@
 import { z } from 'zod';
+import { PLAYER_INPUT_MAX_CHARS } from './constants.js';
 
-export const gameView = z.object({
+// The slice API surface (docs/11: server has no game logic, translates + validates). Every
+// route's response is parsed against these schemas before it's sent, on both server and client
+// (docs/11: "server validates everything at the boundary regardless of client").
+
+export const gamePhaseView = z.enum(['evening', 'closed']);
+export const aiStatusView = z.enum(['ok', 'error']);
+export const beatStatusView = z.enum([
+  'narrating',
+  'opening_failed',
+  'awaiting_input',
+  'resolving',
+]);
+
+export const gameListItemView = z.object({
   id: z.number().int(),
   name: z.string(),
-  day: z.number().int().positive(),
-  tick: z.number().int().nonnegative(),
-  seed: z.number().int(),
+  day: z.number().int(),
+  phase: gamePhaseView,
+  playerName: z.string(),
 });
+
+export const listGamesResponse = z.object({ games: z.array(gameListItemView) });
+
+export const newGameRequest = z.object({
+  gameName: z.string().trim().min(1).max(80).optional(),
+  playerName: z.string().trim().min(1).max(60),
+  backstory: z.string().trim().max(2000).default(''),
+});
+
+export const newGameResponse = z.object({ id: z.number().int() });
 
 export const colonistView = z.object({
   id: z.number().int(),
   name: z.string(),
   present: z.boolean(),
+  glimpse: z.string(),
 });
 
 export const journalLineView = z.object({
   id: z.number().int(),
-  day: z.number().int().positive(),
-  tick: z.number().int().nonnegative(),
+  day: z.number().int(),
+  tick: z.number().int(),
   type: z.string(),
   text: z.string(),
+});
+
+export const pendingBeatView = z.object({
+  beatId: z.number().int(),
+  status: beatStatusView,
+  /** The opening narration once it's ready; null while still narrating. */
+  prompt: z.string().nullable(),
+  /** The first cast participant's name, for the input bar's "X IS WAITING" prompt (docs/12). */
+  colonistName: z.string().nullable(),
+  /** Retained after a failed resolution so the player can retry without retyping it. */
+  playerInput: z.string().nullable(),
+});
+
+export const daySummaryView = z.object({ day: z.number().int(), text: z.string() });
+
+export const gameView = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  playerName: z.string(),
+  day: z.number().int(),
+  tick: z.number().int(),
+  phase: gamePhaseView,
+  tavernCash: z.number(),
+  aiStatus: aiStatusView,
 });
 
 export const getGameResponse = z.object({
   game: gameView,
   colonists: z.array(colonistView),
   journal: z.array(journalLineView),
+  pendingBeat: pendingBeatView.nullable(),
+  summary: daySummaryView.nullable(),
 });
 
 export const advanceResponse = z.object({
   game: gameView,
   colonists: z.array(colonistView),
   journal: z.array(journalLineView),
+  pendingBeat: pendingBeatView.nullable(),
 });
 
-export type GameView = z.infer<typeof gameView>;
+export const beatPollResponse = z.object({ pendingBeat: pendingBeatView.nullable() });
+
+export const respondRequest = z.object({
+  text: z.string().trim().min(1).max(PLAYER_INPUT_MAX_CHARS),
+});
+
+export const okResponse = z.object({ ok: z.literal(true) });
+
+export const errorResponse = z.object({ error: z.string() });
+
+export type GamePhaseView = z.infer<typeof gamePhaseView>;
+export type AiStatusView = z.infer<typeof aiStatusView>;
+export type BeatStatusView = z.infer<typeof beatStatusView>;
+export type GameListItemView = z.infer<typeof gameListItemView>;
+export type ListGamesResponse = z.infer<typeof listGamesResponse>;
+export type NewGameRequest = z.infer<typeof newGameRequest>;
+export type NewGameResponse = z.infer<typeof newGameResponse>;
 export type ColonistView = z.infer<typeof colonistView>;
 export type JournalLineView = z.infer<typeof journalLineView>;
+export type PendingBeatView = z.infer<typeof pendingBeatView>;
+export type DaySummaryView = z.infer<typeof daySummaryView>;
+export type GameView = z.infer<typeof gameView>;
 export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;
+export type BeatPollResponse = z.infer<typeof beatPollResponse>;
+export type RespondRequest = z.infer<typeof respondRequest>;
+export type OkResponse = z.infer<typeof okResponse>;
+export type ErrorResponse = z.infer<typeof errorResponse>;

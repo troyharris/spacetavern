@@ -4,7 +4,9 @@
     "day": 1,
     "tick": 1,
     "rngPositions": {
-      "arrivals": 7
+      "arrivals": 7,
+      "purchases": 2,
+      "mood": 2
     }
   },
   {
@@ -16,14 +18,35 @@
     "type": "colonist_arrived",
     "colonistId": 3,
     "name": "Reyes"
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 1,
+    "name": "Okafor",
+    "item": "swill",
+    "price": 4
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 3,
+    "name": "Reyes",
+    "item": "swill",
+    "price": 4
   },
   {
     "type": "tick_advanced",
     "day": 1,
     "tick": 2,
     "rngPositions": {
-      "arrivals": 12
+      "arrivals": 12,
+      "purchases": 5,
+      "mood": 5
     }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 1,
+    "name": "Okafor"
   },
   {
     "type": "colonist_arrived",
@@ -34,68 +57,85 @@
     "type": "colonist_arrived",
     "colonistId": 4,
     "name": "Chen"
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 3,
+    "name": "Reyes",
+    "item": "swill",
+    "price": 4
   },
   {
     "type": "tick_advanced",
     "day": 1,
     "tick": 3,
     "rngPositions": {
-      "arrivals": 15
+      "arrivals": 15,
+      "purchases": 8,
+      "mood": 8
     }
   },
   {
     "type": "colonist_departed",
-    "colonistId": 1,
-    "name": "Okafor"
+    "colonistId": 3,
+    "name": "Reyes"
   },
   {
     "type": "colonist_arrived",
     "colonistId": 1,
     "name": "Okafor"
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 2,
+    "name": "Dmitri",
+    "item": "swill",
+    "price": 4
   },
   {
     "type": "tick_advanced",
     "day": 1,
     "tick": 4,
     "rngPositions": {
-      "arrivals": 17
+      "arrivals": 17,
+      "purchases": 9,
+      "mood": 9
     }
   },
   {
     "type": "colonist_departed",
-    "colonistId": 3,
-    "name": "Reyes"
+    "colonistId": 2,
+    "name": "Dmitri"
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 4,
+    "name": "Chen"
   },
   {
     "type": "tick_advanced",
     "day": 1,
     "tick": 5,
     "rngPositions": {
-      "arrivals": 21
-    }
-  },
-  {
-    "type": "colonist_departed",
-    "colonistId": 2,
-    "name": "Dmitri"
-  },
-  {
-    "type": "colonist_departed",
-    "colonistId": 4,
-    "name": "Chen"
-  },
-  {
-    "type": "tick_advanced",
-    "day": 1,
-    "tick": 6,
-    "rngPositions": {
-      "arrivals": 29
+      "arrivals": 21,
+      "purchases": 9,
+      "mood": 9
     }
   },
   {
     "type": "colonist_departed",
     "colonistId": 1,
     "name": "Okafor"
+  },
+  {
+    "type": "tick_advanced",
+    "day": 1,
+    "tick": 6,
+    "rngPositions": {
+      "arrivals": 29,
+      "purchases": 12,
+      "mood": 12
+    }
   },
   {
     "type": "colonist_arrived",
@@ -113,24 +153,75 @@
     "name": "Chen"
   },
   {
+    "type": "drink_ordered",
+    "colonistId": 4,
+    "name": "Chen",
+    "item": "swill",
+    "price": 4
+  },
+  {
     "type": "tick_advanced",
     "day": 1,
     "tick": 7,
     "rngPositions": {
-      "arrivals": 31
+      "arrivals": 31,
+      "purchases": 15,
+      "mood": 15
     }
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 3,
+    "name": "Reyes",
+    "item": "swill",
+    "price": 4
+  },
+  {
+    "type": "drink_ordered",
+    "colonistId": 4,
+    "name": "Chen",
+    "item": "swill",
+    "price": 4
   },
   {
     "type": "tick_advanced",
     "day": 1,
     "tick": 8,
     "rngPositions": {
-      "arrivals": 34
+      "arrivals": 34,
+      "purchases": 17,
+      "mood": 17
     }
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 1,
+    "name": "Okafor"
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 4,
+    "name": "Chen"
   },
   {
     "type": "colonist_arrived",
     "colonistId": 2,
     "name": "Dmitri"
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 2,
+    "name": "Dmitri"
+  },
+  {
+    "type": "colonist_departed",
+    "colonistId": 3,
+    "name": "Reyes"
+  },
+  {
+    "type": "day_completed",
+    "day": 1,
+    "drinksSold": 7,
+    "revenue": 28
   }
 ]

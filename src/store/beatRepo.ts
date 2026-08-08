@@ -1,0 +1,188 @@
+import type Database from 'better-sqlite3';
+
+// store/ has no game logic (docs/11) — plain rows/queries for the beats table (docs/10). The
+// orchestrator (Chunk 5) owns the beat lifecycle and every status transition's meaning; this
+// file just persists whatever it's told.
+
+export type BeatStatus =
+  | 'scheduled'
+  | 'narrating'
+  | 'opening_failed'
+  | 'awaiting_input'
+  | 'resolving'
+  | 'resolved'
+  | 'expired';
+// `fallback` remains readable for pre-change games; new narration is always AI-authored.
+export type NarrationSource = 'ai' | 'fallback';
+
+export interface BeatRow {
+  id: number;
+  gameId: number;
+  day: number;
+  tick: number | null;
+  seedId: string;
+  participants: number[];
+  brief: unknown | null;
+  status: BeatStatus;
+  openingNarration: string | null;
+  openingSource: NarrationSource | null;
+  playerInput: string | null;
+  resolutionNarration: string | null;
+  stance: string | null;
+  resolutionSource: NarrationSource | null;
+}
+
+interface BeatDbRow {
+  id: number;
+  game_id: number;
+  day: number;
+  tick: number | null;
+  seed_id: string;
+  participants_json: string;
+  brief_json: string | null;
+  status: BeatStatus;
+  opening_narration: string | null;
+  opening_source: NarrationSource | null;
+  player_input: string | null;
+  resolution_narration: string | null;
+  stance: string | null;
+  resolution_source: NarrationSource | null;
+}
+
+function fromDbRow(row: BeatDbRow): BeatRow {
+  return {
+    id: row.id,
+    gameId: row.game_id,
+    day: row.day,
+    tick: row.tick,
+    seedId: row.seed_id,
+    participants: JSON.parse(row.participants_json) as number[],
+    brief: row.brief_json !== null ? (JSON.parse(row.brief_json) as unknown) : null,
+    status: row.status,
+    openingNarration: row.opening_narration,
+    openingSource: row.opening_source,
+    playerInput: row.player_input,
+    resolutionNarration: row.resolution_narration,
+    stance: row.stance,
+    resolutionSource: row.resolution_source,
+  };
+}
+
+/** Schedules the next evening's beat (day/tick/seed already drawn by the caller's RNG). */
+export function createScheduledBeat(
+  db: Database.Database,
+  input: { gameId: number; day: number; tick: number; seedId: string },
+): number {
+  const result = db
+    .prepare(
+      `INSERT INTO beats (game_id, day, tick, seed_id, participants_json, status) VALUES (?, ?, ?, ?, '[]', 'scheduled')`,
+    )
+    .run(input.gameId, input.day, input.tick, input.seedId);
+  return Number(result.lastInsertRowid);
+}
+
+/** The room was empty this tick — push the scheduled beat to the next one. */
+export function updateBeatTick(db: Database.Database, beatId: number, tick: number): void {
+  db.prepare('UPDATE beats SET tick = ? WHERE id = ?').run(tick, beatId);
+}
+
+/** Casting decided who's in it; the beat is now narrating its opening. */
+export function setBeatCast(
+  db: Database.Database,
+  beatId: number,
+  participants: number[],
+  brief: unknown,
+): void {
+  db.prepare(
+    `UPDATE beats SET participants_json = ?, brief_json = ?, status = 'narrating' WHERE id = ?`,
+  ).run(JSON.stringify(participants), JSON.stringify(brief), beatId);
+}
+
+export function setBeatOpening(
+  db: Database.Database,
+  beatId: number,
+  narration: string,
+  source: NarrationSource,
+): void {
+  db.prepare(
+    `UPDATE beats SET opening_narration = ?, opening_source = ?, status = 'awaiting_input' WHERE id = ?`,
+  ).run(narration, source, beatId);
+}
+
+/** The opening remains committed but cannot advance until the player explicitly retries AI. */
+export function setBeatOpeningFailed(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'opening_failed' WHERE id = ?`).run(beatId);
+}
+
+export function retryBeatOpening(db: Database.Database, beatId: number): void {
+  db.prepare(
+    `UPDATE beats SET status = 'narrating' WHERE id = ? AND status = 'opening_failed'`,
+  ).run(beatId);
+}
+
+export function setBeatResolving(db: Database.Database, beatId: number, playerInput: string): void {
+  db.prepare(`UPDATE beats SET player_input = ?, status = 'resolving' WHERE id = ?`).run(
+    playerInput,
+    beatId,
+  );
+}
+
+export function setBeatResolved(
+  db: Database.Database,
+  beatId: number,
+  input: { narration: string; stance: string | null; source: NarrationSource },
+): void {
+  db.prepare(
+    `UPDATE beats SET resolution_narration = ?, stance = ?, resolution_source = ?, status = 'resolved' WHERE id = ?`,
+  ).run(input.narration, input.stance, input.source, beatId);
+}
+
+/** Crash/failure recovery: return to input while retaining the attempted text for a retry. */
+export function revertBeatToAwaitingInput(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'awaiting_input' WHERE id = ?`).run(beatId);
+}
+
+export function expireBeat(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'expired' WHERE id = ?`).run(beatId);
+}
+
+export function getBeat(db: Database.Database, beatId: number): BeatRow | undefined {
+  const row = db.prepare('SELECT * FROM beats WHERE id = ?').get(beatId) as BeatDbRow | undefined;
+  return row ? fromDbRow(row) : undefined;
+}
+
+export function findScheduledBeatForDayTick(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+  tick: number,
+): BeatRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM beats WHERE game_id = ? AND day = ? AND tick = ? AND status = 'scheduled'`,
+    )
+    .get(gameId, day, tick) as BeatDbRow | undefined;
+  return row ? fromDbRow(row) : undefined;
+}
+
+export function findScheduledBeatForDay(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+): BeatRow | undefined {
+  const row = db
+    .prepare(`SELECT * FROM beats WHERE game_id = ? AND day = ? AND status = 'scheduled'`)
+    .get(gameId, day) as BeatDbRow | undefined;
+  return row ? fromDbRow(row) : undefined;
+}
+
+/** The one beat, if any, currently occupying the tick. */
+export function findLiveBeat(db: Database.Database, gameId: number): BeatRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM beats WHERE game_id = ? AND status IN ('narrating', 'opening_failed', 'awaiting_input', 'resolving')
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(gameId) as BeatDbRow | undefined;
+  return row ? fromDbRow(row) : undefined;
+}

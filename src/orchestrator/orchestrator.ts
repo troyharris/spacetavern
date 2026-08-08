@@ -1,92 +1,184 @@
+import { randomInt } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { DEFAULT_SEED, STARTER_CAST } from '../content/starter-cast.js';
+import type { AiClient } from '../ai/client.js';
+import { DEFAULT_SEED, STARTER_CAST, type ColonistSeed } from '../content/starter-cast.js';
+import {
+  DRINK_ITEM_KEY,
+  DRINK_ITEM_NAME,
+  DRINK_PRICE,
+  STARTING_TAVERN_CASH,
+  STARTING_TAVERN_REPUTATION,
+  TICKS_PER_EVENING,
+} from '../content/tuning.js';
+import { renderJournalLine } from '../content/templates.js';
+import { dailySummary } from '../narrator/tasks.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
-import type { SimState } from '../sim/types.js';
 import { createRng } from '../sim/rng.js';
+import { runEndOfDay } from '../sim/endOfDay.js';
 import { runTick } from '../sim/tick.js';
+import type { SimState } from '../sim/types.js';
 import {
   appendJournal,
   createGame,
   findActiveGame,
+  listGames as listGamesRepo,
+  listJournalForDay,
   loadGame,
   saveSnapshot,
-  type GameSnapshot,
+  type GameListRow,
 } from '../store/gameRepo.js';
+import {
+  completePendingSummary,
+  createPendingSummary,
+  findPendingSummary,
+  getSummaryWork,
+  markPendingSummaryFailed,
+  retryPendingSummary,
+  type PendingSummaryRow,
+} from '../store/pendingSummaryRepo.js';
+import {
+  expireUnfiredBeat,
+  getPendingBeat,
+  persistPreparedBeat,
+  prepareBeatFiring,
+  resumeStuckBeatIfNeeded,
+  scheduleNextBeat,
+  startPreparedBeatNarration,
+} from './beats.js';
+import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
+import { getInFlightSummaryWork, trackSummaryWork } from './inFlight.js';
+import { appendAttemptLogs } from './aiLogging.js';
 
-// The only writer (docs/11): owns the tick protocol and every transaction boundary.
-// AI calls (Phase 1+) will happen OUTSIDE these transactions, per docs/10.
+// The only writer (docs/11): owns the tick protocol, the beat lifecycle (via beats.ts), and the
+// day cycle. AI calls happen OUTSIDE transactions throughout (docs/10).
 
 const GAME_NAME = 'Outpost Tavern';
+const DEFAULT_PLAYER_NAME = 'the keeper'; // used only by the dev-convenience `ensureGame` wrapper.
 
-/** If no active game exists, creates one from the starter cast. Returns the active game id. */
-export function ensureGame(db: Database.Database): number {
-  const existing = findActiveGame(db);
-  if (existing !== undefined) return existing;
+function colonistSeedToInput(seed: ColonistSeed) {
+  return {
+    id: seed.id,
+    name: seed.name,
+    age: seed.age,
+    pronouns: seed.pronouns,
+    sociability: seed.sociability,
+    job: seed.job,
+    wageRate: seed.wageRate,
+    traits: seed.traits,
+    mood: seed.mood,
+    cash: seed.cash,
+    backstory: seed.backstory,
+    bioFacts: seed.bioFacts,
+  };
+}
+
+/** Real new-game flow (docs/02): starter cast + player + tavern/menu + day-1 beat scheduling,
+ * all in one transaction. `options.seed` is a test-only escape hatch — real games get a fresh
+ * random seed (the sim itself never generates its own randomness source, docs/03). */
+export function createNewGame(
+  db: Database.Database,
+  input: { name?: string; playerName: string; backstory: string },
+  options: { seed?: number } = {},
+): number {
+  const seed = options.seed ?? randomInt(1, 2 ** 31);
+  const name = input.name ?? GAME_NAME;
 
   const create = db.transaction(() => {
     const gameId = createGame(db, {
-      name: GAME_NAME,
-      seed: DEFAULT_SEED,
-      colonists: STARTER_CAST,
+      name,
+      seed,
+      colonists: STARTER_CAST.map(colonistSeedToInput),
+      player: { name: input.playerName, backstory: input.backstory },
+      tavern: { cash: STARTING_TAVERN_CASH, reputation: STARTING_TAVERN_REPUTATION },
+      menu: [{ key: DRINK_ITEM_KEY, name: DRINK_ITEM_NAME, price: DRINK_PRICE, stock: null }],
     });
-    const createdPayload: JournalPayload = { type: 'game_created', seed: DEFAULT_SEED, name: GAME_NAME };
-    appendJournal(db, gameId, [{ day: 1, tick: 0, type: createdPayload.type, payload: createdPayload }]);
+    const createdPayload: JournalPayload = {
+      type: 'game_created',
+      seed,
+      name,
+      playerName: input.playerName,
+    };
+    appendJournal(db, gameId, [
+      { day: 1, tick: 0, type: createdPayload.type, payload: createdPayload },
+    ]);
+
+    const rng = createRng(seed);
+    scheduleNextBeat(db, gameId, 1, rng);
+    saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
+
     return gameId;
   });
 
   return create();
 }
 
-function snapshotToSimState(snapshot: GameSnapshot): SimState {
-  return {
-    day: snapshot.day,
-    tick: snapshot.tick,
-    colonists: snapshot.colonists.map((c) => ({
-      id: c.id,
-      name: c.name,
-      sociability: c.sociability,
-      present: c.present,
-      departsAfterTick: c.departsAfterTick,
-    })),
-  };
+export function listGames(db: Database.Database): GameListRow[] {
+  return listGamesRepo(db);
 }
 
-export interface AdvanceResult {
-  state: SimState;
-  entries: { id: number; payload: JournalPayload }[];
+/** Dev/test convenience: auto-creates one default (deterministically-seeded) game if none is
+ * active. Superseded by `createNewGame` for real play (Chunk 6 wires the actual new-game form). */
+export function ensureGame(db: Database.Database): number {
+  const existing = findActiveGame(db);
+  if (existing !== undefined) return existing;
+  return createNewGame(
+    db,
+    { playerName: DEFAULT_PLAYER_NAME, backstory: '' },
+    { seed: DEFAULT_SEED },
+  );
 }
 
-/** Runs one tick in memory, then commits state + journal together in one transaction. */
-export function advance(db: Database.Database, gameId: number): AdvanceResult {
+export type AdvanceOutcome =
+  | {
+      ok: true;
+      state: SimState;
+      entries: { id: number; day: number; tick: number; payload: JournalPayload }[];
+      beatPending: boolean;
+    }
+  | { ok: false; reason: 'beat_pending' | 'evening_over' };
+
+/**
+ * Runs one tick in memory, then commits state + journal together in one transaction (docs/10:
+ * "one tick = one transaction"). Refuses while a beat is pending player input, and once the
+ * evening's last tick has been reached — the caller must resolve the beat, or call `closeDay`,
+ * respectively. If a beat is scheduled for the tick that just ran, casts it and kicks off its
+ * opening narration asynchronously (docs/11 tick protocol) before returning.
+ */
+export interface AdvanceHooks {
+  /** Test-only failure injection at the old tick/beat transaction seam. */
+  afterTickPersistence?: () => void;
+  /** Test-only crash injection after commit but before network work starts. */
+  afterCommitBeforeAi?: () => void;
+}
+
+export function advance(
+  db: Database.Database,
+  gameId: number,
+  aiClient: AiClient,
+  hooks: AdvanceHooks = {},
+): AdvanceOutcome {
+  if (getPendingBeat(db, gameId)) return { ok: false, reason: 'beat_pending' };
+
   const snapshot = loadGame(db, gameId);
   if (!snapshot) throw new Error(`advance: no such game ${gameId}`);
+  if (snapshot.phase === 'closed' || snapshot.tick >= TICKS_PER_EVENING) {
+    return { ok: false, reason: 'evening_over' };
+  }
 
   const simState = snapshotToSimState(snapshot);
   const rng = createRng(snapshot.seed, snapshot.rngPositions);
   const tickResult = runTick(simState, { type: 'advance' }, rng);
 
   // Validate every sim-emitted entry against the shared schema before it can be persisted
-  // (docs/09 validation-ladder discipline, applied from day one even with zero AI involved).
-  const validatedPayloads: JournalPayload[] = tickResult.entries.map((entry) => journalPayload.parse(entry));
+  // (docs/09 validation-ladder discipline, applied even to zero-AI sim events).
+  const validatedPayloads: JournalPayload[] = tickResult.entries.map((entry) =>
+    journalPayload.parse(entry),
+  );
+  const preparedBeat = prepareBeatFiring(db, gameId, tickResult.state, rng, snapshot.player.name);
 
   const commit = db.transaction(() => {
-    const newSnapshot: GameSnapshot = {
-      id: snapshot.id,
-      name: snapshot.name,
-      seed: snapshot.seed,
-      day: tickResult.state.day,
-      tick: tickResult.state.tick,
-      rngPositions: rng.positions(),
-      colonists: tickResult.state.colonists.map((c) => ({
-        id: c.id,
-        name: c.name,
-        sociability: c.sociability,
-        present: c.present,
-        departsAfterTick: c.departsAfterTick,
-      })),
-    };
+    const newSnapshot = mergeStateIntoSnapshot(snapshot, tickResult.state, rng.positions());
     saveSnapshot(db, newSnapshot);
-
     const ids = appendJournal(
       db,
       gameId,
@@ -97,14 +189,263 @@ export function advance(db: Database.Database, gameId: number): AdvanceResult {
         payload,
       })),
     );
-
+    hooks.afterTickPersistence?.();
+    persistPreparedBeat(db, gameId, tickResult.state, preparedBeat);
     return ids;
   });
-
   const ids = commit();
 
+  hooks.afterCommitBeforeAi?.();
+  startPreparedBeatNarration(db, gameId, preparedBeat, aiClient);
+  const beatPending = preparedBeat.kind === 'fire';
+
   return {
+    ok: true,
     state: tickResult.state,
-    entries: validatedPayloads.map((payload, i) => ({ id: ids[i]!, payload })),
+    entries: validatedPayloads.map((payload, i) => ({
+      id: ids[i]!,
+      day: tickResult.state.day,
+      tick: tickResult.state.tick,
+      payload,
+    })),
+    beatPending,
   };
 }
+
+function renderDaySlice(db: Database.Database, gameId: number, day: number, seed: number): string {
+  return listJournalForDay(db, gameId, day)
+    .map((row) =>
+      renderJournalLine(journalPayload.parse(row.payload), { seed, day: row.day, tick: row.tick }),
+    )
+    .filter((text) => text.length > 0) // internal audit-trail entries render as '' (docs/09 unresolved)
+    .join('\n');
+}
+
+/**
+ * End-of-day sequence (docs/02): deterministic ledger + off-screen step, then one AI call for
+ * the daily summary (outside the transaction, docs/10), then the summary is journaled and the
+ * game marks `phase: 'closed'`. Schedules the next evening's beat while it's here (docs/07).
+ */
+export interface CloseDayHooks {
+  /** Test-only crash injection after durable deterministic state, before the AI call. */
+  afterPreparedCommit?: () => void;
+  /** Test-only crash injection after the AI result, before final persistence. */
+  beforeFinalize?: () => void;
+}
+
+async function runPendingDaySummary(
+  db: Database.Database,
+  pending: PendingSummaryRow,
+  aiClient: AiClient,
+  hooks: CloseDayHooks = {},
+): Promise<boolean> {
+  const summary = await dailySummary(aiClient, pending.request.daySlice);
+  hooks.beforeFinalize?.();
+
+  if (summary.outcome === 'failed') {
+    const commitFailure = db.transaction(() => {
+      const fresh = getSummaryWork(db, pending.gameId, pending.day);
+      if (!fresh || fresh.status === 'complete') return;
+      markPendingSummaryFailed(db, pending.gameId, pending.day);
+      const [journalId] = appendJournal(db, pending.gameId, [
+        {
+          day: pending.day,
+          tick: pending.tick,
+          type: 'ai_task_failed',
+          payload: {
+            type: 'ai_task_failed',
+            task: 'daily_summary',
+            message:
+              'AI did not return a valid daily summary. The closed day is preserved for retry.',
+          },
+        },
+      ]);
+      if (journalId === undefined)
+        throw new Error('runPendingDaySummary: failure journal insert returned no id');
+      appendAttemptLogs(db, {
+        gameId: pending.gameId,
+        journalId,
+        task: 'daily_summary',
+        attempts: summary.attempts,
+      });
+    });
+    commitFailure();
+    return false;
+  }
+
+  const commit = db.transaction(() => {
+    const fresh = getSummaryWork(db, pending.gameId, pending.day);
+    if (!fresh || fresh.status === 'complete') return;
+    const [journalId] = appendJournal(db, pending.gameId, [
+      {
+        day: pending.day,
+        tick: pending.tick,
+        type: 'day_summary',
+        payload: {
+          type: 'day_summary',
+          day: pending.day,
+          text: summary.narration,
+          source: 'ai',
+        },
+      },
+    ]);
+    if (journalId === undefined)
+      throw new Error('runPendingDaySummary: journal insert returned no id');
+    appendAttemptLogs(db, {
+      gameId: pending.gameId,
+      journalId,
+      task: 'daily_summary',
+      attempts: summary.attempts,
+    });
+    completePendingSummary(db, pending.gameId, pending.day, journalId);
+  });
+  commit();
+  return true;
+}
+
+function resumePendingDaySummaryIfNeeded(
+  db: Database.Database,
+  gameId: number,
+  aiClient: AiClient,
+): void {
+  if (getInFlightSummaryWork(db, gameId)) return;
+  const pending = findPendingSummary(db, gameId);
+  // `pending` means a crash interrupted work and is safe to resume once. `failed` means the
+  // bounded ladder completed and must wait for an explicit player retry.
+  if (!pending || pending.status !== 'pending') return;
+  const work = runPendingDaySummary(db, pending, aiClient)
+    .then(() => undefined)
+    .catch(() => {
+      // A thrown process-level failure leaves the durable pending row as the crash-retry signal.
+    });
+  trackSummaryWork(db, gameId, work);
+}
+
+export async function closeDay(
+  db: Database.Database,
+  gameId: number,
+  aiClient: AiClient,
+  hooks: CloseDayHooks = {},
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (getPendingBeat(db, gameId)) return { ok: false, reason: 'beat_pending' };
+
+  const alreadyPending = findPendingSummary(db, gameId);
+  if (alreadyPending) {
+    const existingWork = getInFlightSummaryWork(db, gameId);
+    if (existingWork) await existingWork;
+    const stillPending = findPendingSummary(db, gameId);
+    if (!stillPending) return { ok: true };
+    if (stillPending.status === 'failed') {
+      retryPendingSummary(db, gameId, stillPending.day);
+    }
+    const completed = await runPendingDaySummary(
+      db,
+      getSummaryWork(db, stillPending.gameId, stillPending.day)!,
+      aiClient,
+      hooks,
+    );
+    return completed ? { ok: true } : { ok: false, reason: 'ai_unavailable' };
+  }
+
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot) return { ok: false, reason: 'game not found' };
+  if (snapshot.phase === 'closed') {
+    const completed = getSummaryWork(db, gameId, snapshot.day - 1);
+    return completed?.status === 'complete'
+      ? { ok: true }
+      : { ok: false, reason: 'day already closed' };
+  }
+  if (snapshot.tick < TICKS_PER_EVENING) return { ok: false, reason: 'evening not over yet' };
+
+  const daySlice = renderDaySlice(db, gameId, snapshot.day, snapshot.seed);
+  const simState = snapshotToSimState(snapshot);
+  const rng = createRng(snapshot.seed, snapshot.rngPositions);
+  const endOfDayResult = runEndOfDay(simState);
+  const validatedPayloads: JournalPayload[] = endOfDayResult.entries.map((entry) =>
+    journalPayload.parse(entry),
+  );
+
+  const request = { daySlice };
+  const commit1 = db.transaction(() => {
+    expireUnfiredBeat(db, gameId, snapshot.day, snapshot.tick);
+    const newSnapshot = mergeStateIntoSnapshot(
+      snapshot,
+      endOfDayResult.state,
+      snapshot.rngPositions,
+    );
+    saveSnapshot(db, newSnapshot);
+    appendJournal(
+      db,
+      gameId,
+      validatedPayloads.map((payload) => ({
+        day: snapshot.day,
+        tick: snapshot.tick,
+        type: payload.type,
+        payload,
+      })),
+    );
+    scheduleNextBeat(db, gameId, endOfDayResult.state.day, rng);
+    saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
+    createPendingSummary(db, {
+      gameId,
+      day: snapshot.day,
+      tick: snapshot.tick,
+      request,
+    });
+  });
+  commit1();
+  hooks.afterPreparedCommit?.();
+
+  // AI call outside the transaction (docs/10); completion is an idempotent second transaction.
+  const completed = await runPendingDaySummary(
+    db,
+    findPendingSummary(db, gameId)!,
+    aiClient,
+    hooks,
+  );
+
+  return completed ? { ok: true } : { ok: false, reason: 'ai_unavailable' };
+}
+
+export function openDay(
+  db: Database.Database,
+  gameId: number,
+): { ok: true } | { ok: false; reason: string } {
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot) return { ok: false, reason: 'game not found' };
+  if (snapshot.phase !== 'closed') return { ok: false, reason: 'day is not closed' };
+  if (findPendingSummary(db, gameId)) {
+    return { ok: false, reason: 'daily summary is still awaiting AI' };
+  }
+
+  const commit = db.transaction(() => {
+    saveSnapshot(db, { ...snapshot, phase: 'evening' });
+    appendJournal(db, gameId, [
+      {
+        day: snapshot.day,
+        tick: snapshot.tick,
+        type: 'day_opened',
+        payload: { type: 'day_opened', day: snapshot.day },
+      },
+    ]);
+  });
+  commit();
+
+  return { ok: true };
+}
+
+/**
+ * Crash recovery (docs/11): call once when a game is loaded (server start, or a fresh request
+ * for a game not yet touched this process). A beat stuck `narrating` retries lazily; one stuck
+ * `resolving` reverts to `awaiting_input` so the same question is asked again.
+ */
+export function runStartupIntegrityCheck(
+  db: Database.Database,
+  gameId: number,
+  aiClient: AiClient,
+): void {
+  resumeStuckBeatIfNeeded(db, gameId, aiClient);
+  resumePendingDaySummaryIfNeeded(db, gameId, aiClient);
+}
+
+export { getPendingBeat, letItPass, resolveBeat, retryBeatNarration } from './beats.js';

@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { effectSchema } from './effects.js';
 
 export const gameCreatedPayload = z.object({
   type: z.literal('game_created'),
   seed: z.number().int(),
   name: z.string(),
+  playerName: z.string().optional(),
 });
 
 export const tickAdvancedPayload = z.object({
@@ -25,11 +27,149 @@ export const colonistDepartedPayload = z.object({
   name: z.string(),
 });
 
+export const drinkOrderedPayload = z.object({
+  type: z.literal('drink_ordered'),
+  colonistId: z.number().int(),
+  name: z.string(),
+  item: z.string(),
+  price: z.number(),
+});
+
+export const dayCompletedPayload = z.object({
+  type: z.literal('day_completed'),
+  day: z.number().int().positive(),
+  drinksSold: z.number().int().nonnegative(),
+  revenue: z.number(),
+});
+
+// Effect-contract journal entries (docs/09 validation ladder, Chunk 2). `beatId` is nullable/
+// optional because unprompted actions (post-slice) and future call sites may apply effects
+// outside a beat; the slice only ever populates it for beat resolutions.
+export const effectAppliedPayload = z.object({
+  type: z.literal('effect_applied'),
+  beatId: z.number().int().nullable().optional(),
+  effect: effectSchema,
+  effectsVersion: z.string(),
+});
+
+export const effectRejectedPayload = z.object({
+  type: z.literal('effect_rejected'),
+  beatId: z.number().int().nullable().optional(),
+  raw: z.unknown(),
+  reason: z.string(),
+});
+
+export const validationClampedPayload = z.object({
+  type: z.literal('validation_clamped'),
+  beatId: z.number().int().nullable().optional(),
+  clamps: z.array(
+    z.object({
+      effectIndex: z.number().int(),
+      field: z.string(),
+      from: z.number(),
+      to: z.number(),
+    }),
+  ),
+});
+
+export const memoryAddedPayload = z.object({
+  type: z.literal('memory_added'),
+  colonistId: z.number().int(),
+  day: z.number().int().positive(),
+  text: z.string(),
+  importance: z.number().int(),
+  tags: z.array(z.string()),
+});
+
+export const followupScheduledPayload = z.object({
+  type: z.literal('followup_scheduled'),
+  hint: z.string(),
+  participants: z.array(z.number().int()),
+  earliestDay: z.number().int().positive(),
+  expiresDay: z.number().int().positive().nullable(),
+});
+
+// Beat lifecycle + day cycle journal entries (docs/07/08/09, Chunk 5 orchestrator).
+export const beatCreatedPayload = z.object({
+  type: z.literal('beat_created'),
+  beatId: z.number().int(),
+  seedId: z.string(),
+  participants: z.array(z.number().int()),
+});
+
+export const beatOpenedPayload = z.object({
+  type: z.literal('beat_opened'),
+  beatId: z.number().int(),
+  narration: z.string(),
+  source: z.enum(['ai', 'fallback']),
+});
+
+export const aiTaskFailedPayload = z.object({
+  type: z.literal('ai_task_failed'),
+  task: z.enum(['narrate_beat', 'resolve_player_action', 'daily_summary']),
+  beatId: z.number().int().nullable().optional(),
+  message: z.string(),
+});
+
+export const playerActedPayload = z.object({
+  type: z.literal('player_acted'),
+  beatId: z.number().int(),
+  text: z.string(),
+});
+
+export const beatResolvedPayload = z.object({
+  type: z.literal('beat_resolved'),
+  beatId: z.number().int(),
+  narration: z.string(),
+  stance: z.string().nullable(),
+  source: z.enum(['ai', 'fallback']),
+});
+
+export const beatExpiredPayload = z.object({
+  type: z.literal('beat_expired'),
+  beatId: z.number().int(),
+});
+
+// A failed resolution applies nothing and returns the beat to awaiting_input for explicit retry.
+export const beatResolutionFailedPayload = z.object({
+  type: z.literal('beat_resolution_failed'),
+  beatId: z.number().int(),
+  narration: z.string(),
+});
+
+export const daySummaryPayload = z.object({
+  type: z.literal('day_summary'),
+  day: z.number().int().positive(),
+  text: z.string(),
+  source: z.enum(['ai', 'fallback']),
+});
+
+export const dayOpenedPayload = z.object({
+  type: z.literal('day_opened'),
+  day: z.number().int().positive(),
+});
+
 export const journalPayload = z.discriminatedUnion('type', [
   gameCreatedPayload,
   tickAdvancedPayload,
   colonistArrivedPayload,
   colonistDepartedPayload,
+  drinkOrderedPayload,
+  dayCompletedPayload,
+  effectAppliedPayload,
+  effectRejectedPayload,
+  validationClampedPayload,
+  memoryAddedPayload,
+  followupScheduledPayload,
+  beatCreatedPayload,
+  beatOpenedPayload,
+  aiTaskFailedPayload,
+  playerActedPayload,
+  beatResolvedPayload,
+  beatExpiredPayload,
+  beatResolutionFailedPayload,
+  daySummaryPayload,
+  dayOpenedPayload,
 ]);
 
 export type JournalPayload = z.infer<typeof journalPayload>;
@@ -37,3 +177,19 @@ export type GameCreatedPayload = z.infer<typeof gameCreatedPayload>;
 export type TickAdvancedPayload = z.infer<typeof tickAdvancedPayload>;
 export type ColonistArrivedPayload = z.infer<typeof colonistArrivedPayload>;
 export type ColonistDepartedPayload = z.infer<typeof colonistDepartedPayload>;
+export type DrinkOrderedPayload = z.infer<typeof drinkOrderedPayload>;
+export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
+export type EffectAppliedPayload = z.infer<typeof effectAppliedPayload>;
+export type EffectRejectedPayload = z.infer<typeof effectRejectedPayload>;
+export type ValidationClampedPayload = z.infer<typeof validationClampedPayload>;
+export type MemoryAddedPayload = z.infer<typeof memoryAddedPayload>;
+export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
+export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
+export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;
+export type AiTaskFailedPayload = z.infer<typeof aiTaskFailedPayload>;
+export type PlayerActedPayload = z.infer<typeof playerActedPayload>;
+export type BeatResolvedPayload = z.infer<typeof beatResolvedPayload>;
+export type BeatExpiredPayload = z.infer<typeof beatExpiredPayload>;
+export type BeatResolutionFailedPayload = z.infer<typeof beatResolutionFailedPayload>;
+export type DaySummaryPayload = z.infer<typeof daySummaryPayload>;
+export type DayOpenedPayload = z.infer<typeof dayOpenedPayload>;

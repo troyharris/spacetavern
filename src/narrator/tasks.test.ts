@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import { createFixtureAiClient } from '../ai/index.js';
+import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { STARTER_CAST } from '../content/starter-cast.js';
+import type { SimColonist, SimState } from '../sim/types.js';
+import { buildBeatBrief } from './brief.js';
+import { dailySummary, narrateBeat, resolvePlayerAction } from './tasks.js';
+
+function presentColonist(id: number, overrides: Partial<SimColonist> = {}): SimColonist {
+  const seed = STARTER_CAST.find((s) => s.id === id);
+  if (!seed) throw new Error(`no starter cast seed for id ${id}`);
+  return {
+    id: seed.id,
+    name: seed.name,
+    age: seed.age,
+    pronouns: seed.pronouns,
+    sociability: seed.sociability,
+    present: true,
+    departsAfterTick: 8,
+    job: seed.job,
+    wageRate: seed.wageRate,
+    portraitRef: null,
+    traits: seed.traits,
+    mood: seed.mood,
+    cash: seed.cash,
+    intoxication: 0,
+    bioFacts: seed.bioFacts,
+    ...overrides,
+  };
+}
+
+function fixtureState(): SimState {
+  return {
+    day: 2,
+    tick: 4,
+    phase: 'evening',
+    colonists: [presentColonist(1), presentColonist(2, { present: false })],
+    relationships: [
+      { source: 1, target: 0, affinity: 15, romance: 0, note: 'still tense from the card game' },
+    ],
+    tavern: { cash: 220, reputation: 3, revenueToday: 8, drinksToday: 2 },
+    menu: [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }],
+  };
+}
+
+const seedById = (id: string) => {
+  const seed = BEAT_SEEDS.find((s) => s.id === id);
+  if (!seed) throw new Error(`no beat seed ${id}`);
+  return seed;
+};
+
+describe('narrateBeat — prompt assembly (golden; review diffs before re-blessing)', () => {
+  it('produces a stable system and user prompt', async () => {
+    const state = fixtureState();
+    const seed = seedById('confides-in-you');
+    const brief = buildBeatBrief({
+      beatId: 1,
+      seed,
+      state,
+      participantIds: [1],
+      memoriesByColonist: { 1: [{ text: 'Won big at cards last week.', importance: 4, day: 1 }] },
+      playerName: 'Riley',
+    });
+
+    let capturedSystem = '';
+    let capturedUser = '';
+    const client = createFixtureAiClient({
+      narrate_beat: (request) => {
+        capturedSystem = request.system;
+        capturedUser = request.user;
+        return JSON.stringify({ narration: 'Okafor leans in.', effects: [] });
+      },
+    });
+
+    const result = await narrateBeat(client, brief, [1], [1, 2]);
+    expect(result.outcome).toBe('ok');
+    expect(capturedSystem).toMatchSnapshot();
+    expect(capturedUser).toMatchSnapshot();
+  });
+});
+
+describe('narrateBeat — terminal failure', () => {
+  it('returns failure without manufacturing substitute narration', async () => {
+    const state = fixtureState();
+    const seed = seedById('price-complaint');
+    const brief = buildBeatBrief({
+      beatId: 1,
+      seed,
+      state,
+      participantIds: [1],
+      memoriesByColonist: {},
+      playerName: 'Riley',
+    });
+    const client = createFixtureAiClient({});
+    const result = await narrateBeat(client, brief, [1], [1, 2]);
+    expect(result.outcome).toBe('failed');
+    expect('narration' in result).toBe(false);
+  });
+});
+
+describe('resolvePlayerAction', () => {
+  const state = fixtureState();
+  const seed = seedById('price-complaint');
+  const brief = buildBeatBrief({
+    beatId: 1,
+    seed,
+    state,
+    participantIds: [1],
+    memoriesByColonist: {},
+    playerName: 'Riley',
+  });
+
+  it('succeeds and preserves stance on a valid response', async () => {
+    const client = createFixtureAiClient({
+      resolve_player_action: JSON.stringify({
+        narration: 'You wave off the complaint.',
+        stance: 'played',
+        effects: [],
+      }),
+    });
+    const result = await resolvePlayerAction(client, brief, 'I shrug.', [1], [1, 2]);
+    expect(result.outcome).toBe('ok');
+    if (result.outcome !== 'ok') throw new Error('expected ok');
+    expect(result.stance).toBe('played');
+    expect(result.narration).toBe('You wave off the complaint.');
+  });
+
+  it('fails when the response is not valid JSON', async () => {
+    const client = createFixtureAiClient({ resolve_player_action: 'not even json' });
+    const result = await resolvePlayerAction(client, brief, 'I buy a round.', [1], [1, 2]);
+    expect(result.outcome).toBe('failed');
+    expect('effects' in result).toBe(false);
+  });
+
+  it('fails when the response omits stance', async () => {
+    const client = createFixtureAiClient({
+      resolve_player_action: JSON.stringify({ narration: 'Fine.', effects: [] }),
+    });
+    const result = await resolvePlayerAction(client, brief, 'I buy a round.', [1], [1, 2]);
+    expect(result.outcome).toBe('failed');
+    expect(result.attempts[0]?.outcome).toBe('validate_failed');
+    expect(result.attempts[0]?.errorMessage).toMatch(/stance is required/);
+  });
+});
+
+describe('dailySummary', () => {
+  it('succeeds on a valid response with empty effects', async () => {
+    const client = createFixtureAiClient({
+      daily_summary: JSON.stringify({ narration: 'A quiet page in the log.' }),
+    });
+    const result = await dailySummary(client, 'the day journal');
+    expect(result.outcome).toBe('ok');
+    if (result.outcome !== 'ok') throw new Error('expected ok');
+    expect(result.effects).toEqual([]);
+  });
+
+  it('drops any effects a daily_summary response tries to propose', async () => {
+    const client = createFixtureAiClient({
+      daily_summary: JSON.stringify({
+        narration: 'Quiet.',
+        effects: [{ type: 'mood_delta', colonistId: 1, amount: 5 }],
+      }),
+    });
+    const result = await dailySummary(client, 'the day journal');
+    expect(result.outcome).toBe('ok');
+    if (result.outcome !== 'ok') throw new Error('expected ok');
+    expect(result.effects).toEqual([]);
+  });
+
+  it('fails without emitting a deterministic ledger substitute', async () => {
+    const client = createFixtureAiClient({});
+    const result = await dailySummary(client, 'the day journal');
+    expect(result.outcome).toBe('failed');
+    expect('narration' in result).toBe(false);
+  });
+});

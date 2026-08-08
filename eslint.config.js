@@ -37,8 +37,16 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: ['express', 'better-sqlite3', 'zod', 'react', 'react-dom'],
-          patterns: [{ group: ['node:*'], message: 'sim/ is pure and does zero I/O.' }],
+          patterns: [
+            {
+              group: ['../*', '../**'],
+              message: 'sim/ may not import from outside src/sim/ (see docs/11 module boundaries).',
+            },
+            {
+              regex: '^(?:node:|@?[^./])',
+              message: 'production sim/ code may not import Node built-ins or packages.',
+            },
+          ],
         },
       ],
     },

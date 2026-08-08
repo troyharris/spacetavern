@@ -1,89 +1,332 @@
-import express, { type Express } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import type Database from 'better-sqlite3';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AiClient } from '../ai/client.js';
+import { renderGlimpse } from '../content/glimpses.js';
 import { renderJournalLine } from '../content/templates.js';
-import { advance, ensureGame } from '../orchestrator/orchestrator.js';
+import {
+  advance,
+  closeDay,
+  createNewGame,
+  getPendingBeat,
+  letItPass,
+  listGames,
+  openDay,
+  resolveBeat,
+  retryBeatNarration,
+  runStartupIntegrityCheck,
+} from '../orchestrator/orchestrator.js';
 import {
   advanceResponse,
+  beatPollResponse,
+  errorResponse,
   getGameResponse,
+  listGamesResponse,
+  newGameRequest,
+  newGameResponse,
+  okResponse,
+  respondRequest,
   type AdvanceResponse,
+  type AiStatusView,
+  type BeatPollResponse,
   type ColonistView,
+  type DaySummaryView,
   type GameView,
   type GetGameResponse,
   type JournalLineView,
+  type ListGamesResponse,
+  type PendingBeatView,
 } from '../shared/api.js';
-import { journalPayload } from '../shared/journal.js';
+import { journalPayload, type JournalPayload } from '../shared/journal.js';
+import { getLatestOutcome } from '../store/aiLog.js';
+import type { BeatRow } from '../store/beatRepo.js';
 import { listJournal, loadGame, type GameSnapshot } from '../store/gameRepo.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const uiDist = join(__dirname, '../ui');
 
-function gameViewFromSnapshot(snapshot: GameSnapshot): GameView {
-  return { id: snapshot.id, name: snapshot.name, day: snapshot.day, tick: snapshot.tick, seed: snapshot.seed };
+// Journal types that are actually narrative content (docs/09 unresolved: internal audit-trail
+// entries like effect_applied/validation_clamped are never surfaced to the player).
+const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
+  'game_created',
+  'tick_advanced',
+  'colonist_arrived',
+  'colonist_departed',
+  'drink_ordered',
+  'day_completed',
+  'beat_opened',
+  'player_acted',
+  'beat_resolved',
+  'beat_resolution_failed',
+  'day_summary',
+  'day_opened',
+]);
+
+function computeAiStatus(db: Database.Database, gameId: number): AiStatusView {
+  const latest = getLatestOutcome(db, gameId);
+  if (latest !== undefined && latest !== 'ok') return 'error';
+  return 'ok';
 }
 
-function colonistViewsFromSnapshot(snapshot: GameSnapshot): ColonistView[] {
-  return snapshot.colonists.map((c) => ({ id: c.id, name: c.name, present: c.present }));
+function toGameView(snapshot: GameSnapshot, aiStatus: AiStatusView): GameView {
+  return {
+    id: snapshot.id,
+    name: snapshot.name,
+    playerName: snapshot.player.name,
+    day: snapshot.day,
+    tick: snapshot.tick,
+    phase: snapshot.phase,
+    tavernCash: snapshot.tavern.cash,
+    aiStatus,
+  };
+}
+
+function toColonistViews(snapshot: GameSnapshot): ColonistView[] {
+  return snapshot.colonists.map((c) => ({
+    id: c.id,
+    name: c.name,
+    present: c.present,
+    glimpse: c.present ? renderGlimpse({ mood: c.mood, intoxication: c.intoxication }) : '',
+  }));
+}
+
+function toJournalView(
+  row: { id: number; day: number; tick: number; payload: unknown },
+  seed: number,
+): JournalLineView {
+  const payload = journalPayload.parse(row.payload);
+  return {
+    id: row.id,
+    day: row.day,
+    tick: row.tick,
+    type: payload.type,
+    text: renderJournalLine(payload, { seed, day: row.day, tick: row.tick }),
+  };
+}
+
+function toPendingBeatView(
+  beat: BeatRow | undefined,
+  snapshot: GameSnapshot,
+): PendingBeatView | null {
+  if (!beat) return null;
+  const firstParticipantId = beat.participants[0];
+  const colonistName =
+    firstParticipantId !== undefined
+      ? (snapshot.colonists.find((c) => c.id === firstParticipantId)?.name ?? null)
+      : null;
+  return {
+    beatId: beat.id,
+    status: beat.status as 'narrating' | 'opening_failed' | 'awaiting_input' | 'resolving',
+    prompt: beat.openingNarration,
+    colonistName,
+    playerInput: beat.playerInput,
+  };
+}
+
+function findLatestDaySummary(
+  db: Database.Database,
+  gameId: number,
+  snapshot: GameSnapshot,
+): DaySummaryView | null {
+  if (snapshot.phase !== 'closed') return null;
+  const targetDay = snapshot.day - 1;
+  const match = listJournal(db, gameId)
+    .filter(
+      (row) => row.type === 'day_summary' && (row.payload as { day: number }).day === targetDay,
+    )
+    .at(-1);
+  if (!match) return null;
+  return { day: targetDay, text: (match.payload as { text: string }).text };
+}
+
+function parseGameId(req: Request, res: Response): number | null {
+  const gameId = Number(req.params['id']);
+  if (!Number.isInteger(gameId)) {
+    res.status(400).json(errorResponse.parse({ error: 'invalid game id' }));
+    return null;
+  }
+  return gameId;
 }
 
 // No game logic here (docs/11): routes translate orchestrator/store results into the shared
 // API schemas and validate their own boundary by parsing the response before sending it.
-export function createApp(db: Database.Database): Express {
+export function createApp(db: Database.Database, aiClient: AiClient): Express {
   const app = express();
   app.use(express.json());
 
-  app.get('/api/game', (_req, res) => {
-    const gameId = ensureGame(db);
+  app.get('/api/games', (_req, res) => {
+    const games = listGames(db);
+    const response: ListGamesResponse = {
+      games: games.map((g) => ({
+        id: g.id,
+        name: g.name,
+        day: g.day,
+        phase: g.phase,
+        playerName: g.playerName,
+      })),
+    };
+    res.json(listGamesResponse.parse(response));
+  });
+
+  app.post('/api/games', (req, res) => {
+    const parsed = newGameRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid new-game request' }));
+      return;
+    }
+    const gameId = createNewGame(db, {
+      name: parsed.data.gameName,
+      playerName: parsed.data.playerName,
+      backstory: parsed.data.backstory,
+    });
+    res.json(newGameResponse.parse({ id: gameId }));
+  });
+
+  app.get('/api/games/:id', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    runStartupIntegrityCheck(db, gameId, aiClient); // docs/11: on every game load
+
     const snapshot = loadGame(db, gameId);
     if (!snapshot) {
-      res.status(500).json({ error: 'game not found after ensureGame' });
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
       return;
     }
 
-    const journal: JournalLineView[] = listJournal(db, gameId).map((row) => {
-      const payload = journalPayload.parse(row.payload);
-      return { id: row.id, day: row.day, tick: row.tick, type: row.type, text: renderJournalLine(payload) };
-    });
-
     const response: GetGameResponse = {
-      game: gameViewFromSnapshot(snapshot),
-      colonists: colonistViewsFromSnapshot(snapshot),
-      journal,
+      game: toGameView(snapshot, computeAiStatus(db, gameId)),
+      colonists: toColonistViews(snapshot),
+      journal: listJournal(db, gameId)
+        .filter((row) => PLAYER_FACING_JOURNAL_TYPES.has(row.type))
+        .map((row) => toJournalView(row, snapshot.seed)),
+      pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
+      summary: findLatestDaySummary(db, gameId, snapshot),
     };
     res.json(getGameResponse.parse(response));
   });
 
-  app.post('/api/game/advance', (_req, res) => {
-    const gameId = ensureGame(db);
-    const result = advance(db, gameId);
-    const snapshot = loadGame(db, gameId);
-    if (!snapshot) {
-      res.status(500).json({ error: 'game not found after advance' });
+  app.post('/api/games/:id/advance', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = advance(db, gameId, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
       return;
     }
 
-    const journal: JournalLineView[] = result.entries.map((entry) => ({
-      id: entry.id,
-      day: result.state.day,
-      tick: result.state.tick,
-      type: entry.payload.type,
-      text: renderJournalLine(entry.payload),
-    }));
+    const snapshot = loadGame(db, gameId);
+    if (!snapshot) {
+      res.status(500).json(errorResponse.parse({ error: 'game not found after advance' }));
+      return;
+    }
 
     const response: AdvanceResponse = {
-      game: gameViewFromSnapshot(snapshot),
-      colonists: colonistViewsFromSnapshot(snapshot),
-      journal,
+      game: toGameView(snapshot, computeAiStatus(db, gameId)),
+      colonists: toColonistViews(snapshot),
+      journal: result.entries
+        .filter((entry): entry is typeof entry & { payload: JournalPayload } =>
+          PLAYER_FACING_JOURNAL_TYPES.has(entry.payload.type),
+        )
+        .map((entry) => toJournalView(entry, snapshot.seed)),
+      pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
     };
     res.json(advanceResponse.parse(response));
   });
 
+  app.get('/api/games/:id/beat', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const snapshot = loadGame(db, gameId);
+    if (!snapshot) {
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
+      return;
+    }
+
+    const response: BeatPollResponse = {
+      pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
+    };
+    res.json(beatPollResponse.parse(response));
+  });
+
+  app.post('/api/games/:id/respond', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const parsed = respondRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid response text' }));
+      return;
+    }
+
+    const result = resolveBeat(db, gameId, parsed.data.text, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.post('/api/games/:id/retry-beat', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = retryBeatNarration(db, gameId, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.post('/api/games/:id/pass', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = letItPass(db, gameId, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.post('/api/games/:id/close-day', async (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = await closeDay(db, gameId, aiClient);
+    if (!result.ok) {
+      const status = result.reason === 'ai_unavailable' ? 503 : 409;
+      res.status(status).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.post('/api/games/:id/open-day', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = openDay(db, gameId);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'not found' });
+    res.status(404).json(errorResponse.parse({ error: 'not found' }));
   });
 
   app.use(express.static(uiDist));
+  app.get('*', (_req, res) => {
+    res.sendFile(join(uiDist, 'index.html'));
+  });
 
   return app;
 }

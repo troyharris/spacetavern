@@ -1,0 +1,98 @@
+import {
+  advanceResponse,
+  beatPollResponse,
+  getGameResponse,
+  listGamesResponse,
+  newGameResponse,
+  okResponse,
+  type AdvanceResponse,
+  type BeatPollResponse,
+  type GetGameResponse,
+  type ListGamesResponse,
+  type NewGameResponse,
+  type OkResponse,
+} from '../shared/api';
+
+// ui/ imports src/shared only — no game rules duplicated client-side (docs/11). Every response
+// is re-validated with the same zod schemas the server used, so the boundary is checked twice.
+
+interface Schema<T> {
+  parse: (value: unknown) => T;
+}
+
+async function extractError(res: Response): Promise<string> {
+  try {
+    const body: unknown = await res.json();
+    if (
+      body &&
+      typeof body === 'object' &&
+      'error' in body &&
+      typeof (body as { error: unknown }).error === 'string'
+    ) {
+      return (body as { error: string }).error;
+    }
+  } catch {
+    // fall through
+  }
+  return `request failed: ${res.status}`;
+}
+
+async function getJson<T>(url: string, schema: Schema<T>): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(await extractError(res));
+  return schema.parse(await res.json());
+}
+
+async function postJson<T>(url: string, body: unknown, schema: Schema<T>): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await extractError(res));
+  return schema.parse(await res.json());
+}
+
+export function listGames(): Promise<ListGamesResponse> {
+  return getJson('/api/games', listGamesResponse);
+}
+
+export function createGame(input: {
+  gameName?: string;
+  playerName: string;
+  backstory: string;
+}): Promise<NewGameResponse> {
+  return postJson('/api/games', input, newGameResponse);
+}
+
+export function getGame(id: number): Promise<GetGameResponse> {
+  return getJson(`/api/games/${id}`, getGameResponse);
+}
+
+export function advanceGame(id: number): Promise<AdvanceResponse> {
+  return postJson(`/api/games/${id}/advance`, {}, advanceResponse);
+}
+
+export function pollBeat(id: number): Promise<BeatPollResponse> {
+  return getJson(`/api/games/${id}/beat`, beatPollResponse);
+}
+
+export function respondToBeat(id: number, text: string): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/respond`, { text }, okResponse);
+}
+
+export function retryBeat(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/retry-beat`, {}, okResponse);
+}
+
+export function passBeat(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/pass`, {}, okResponse);
+}
+
+export function closeDay(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/close-day`, {}, okResponse);
+}
+
+export function openDay(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/open-day`, {}, okResponse);
+}

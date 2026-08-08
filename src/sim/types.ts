@@ -1,29 +1,106 @@
 // sim owns its own types; sim imports nothing outside src/sim/ (docs/11 module boundaries).
 // narrator (Phase 1+) imports sim *types* only, never sim internals.
+//
+// `SimEffect` is imported type-only from ./effects.js, which in turn imports these journal/
+// state types type-only from here — a type-only circular reference, erased at compile time
+// (no runtime cycle), same as the store's ColonistRow/SimColonist mirroring elsewhere.
+import type { SimEffect } from './effects.js';
 
 export interface SimColonist {
   id: number;
   name: string;
+  /** Immutable profile context; optional only for self-contained legacy sim fixtures. */
+  age?: number;
+  pronouns?: string;
   /** 0-100 trait: baseline pull toward the tavern (docs/04). */
   sociability: number;
   present: boolean;
   /** Tick after which a present colonist leaves; null when absent. */
   departsAfterTick: number | null;
+  /** Flavor + casting hint only at slice (docs/04); not a labor simulation. */
+  job: string;
+  /** Base daily wage in scrip; payday use begins in Phase 2. */
+  wageRate?: number;
+  /** Reserved by ADR-0006; remains null while the product is text-only. */
+  portraitRef?: string | null;
+  /** 2-3 per colonist, drawn from the curated list (docs/04); sim never invents traits. */
+  traits: string[];
+  /** -100..100, drifts per tick/day via bounded deltas only (docs/04). */
+  mood: number;
+  /** Disposable scrip; drinks come out of this (docs/04). */
+  cash: number;
+  /** 0-5, resets overnight (docs/04). */
+  intoxication: number;
+  /** Currently-true facts, mutated only via the `update_bio_fact` effect (docs/04, Chunk 2). */
+  bioFacts: string[];
 }
+
+export interface SimRelationship {
+  /** Colonist id, or PLAYER_ID (see src/shared) for player-authored edges. */
+  source: number;
+  target: number;
+  /** -100..100 general warmth/hostility (docs/05). */
+  affinity: number;
+  /** 0..100 romantic interest of source toward target (docs/05). */
+  romance: number;
+  /** AI-authored current texture, length-capped (docs/05); null until first written. */
+  note: string | null;
+}
+
+export interface SimTavern {
+  cash: number;
+  /** -100..100 (docs/03 state ownership). */
+  reputation: number;
+  /** Running tallies for the day; reset by end-of-day (docs/03 end-of-day pipeline). */
+  revenueToday: number;
+  drinksToday: number;
+}
+
+export interface SimMenuItem {
+  key: string;
+  name: string;
+  price: number;
+  /** null = infinite stock (slice: docs/06 "one drink type, fixed price, infinite stock"). */
+  stock: number | null;
+}
+
+export type SimPhase = 'evening' | 'closed';
 
 export interface SimState {
   day: number;
   tick: number;
+  phase: SimPhase;
   colonists: SimColonist[];
+  relationships: SimRelationship[];
+  tavern: SimTavern;
+  menu: SimMenuItem[];
 }
 
 export type SimAction = { type: 'advance' };
 
 export type SimJournalEntry =
-  | { type: 'game_created'; seed: number; name: string }
+  | { type: 'game_created'; seed: number; name: string; playerName?: string }
   | { type: 'tick_advanced'; day: number; tick: number; rngPositions: Record<string, number> }
   | { type: 'colonist_arrived'; colonistId: number; name: string }
-  | { type: 'colonist_departed'; colonistId: number; name: string };
+  | { type: 'colonist_departed'; colonistId: number; name: string }
+  | { type: 'drink_ordered'; colonistId: number; name: string; item: string; price: number }
+  | { type: 'day_completed'; day: number; drinksSold: number; revenue: number }
+  | { type: 'effect_applied'; effect: SimEffect; effectsVersion: string }
+  | {
+      type: 'memory_added';
+      colonistId: number;
+      day: number;
+      text: string;
+      importance: number;
+      tags: string[];
+    }
+  | {
+      type: 'followup_scheduled';
+      hint: string;
+      participants: number[];
+      earliestDay: number;
+      expiresDay: number | null;
+    };
 
 export interface TickResult {
   state: SimState;

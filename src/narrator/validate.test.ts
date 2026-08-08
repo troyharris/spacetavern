@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import { validateAiResponse, type ValidationContext } from './validate.js';
+
+const ctx: ValidationContext = {
+  task: 'narrate_beat',
+  presentColonistIds: [1, 2],
+  allColonistIds: [1, 2, 3],
+  participants: [1],
+};
+
+function expectOk(raw: string, context = ctx) {
+  const result = validateAiResponse(raw, context);
+  if (result.outcome !== 'ok')
+    throw new Error(`expected ok, got failed: ${result.report.failReason}`);
+  return result;
+}
+
+function expectFailed(raw: string, context = ctx) {
+  const result = validateAiResponse(raw, context);
+  if (result.outcome !== 'failed') throw new Error('expected failed, got ok');
+  return result;
+}
+
+describe('validateAiResponse — happy path', () => {
+  it('accepts a fully valid response with no drops or clamps', () => {
+    const raw = JSON.stringify({
+      narration: 'Okafor nods slowly.',
+      stance: 'played',
+      effects: [
+        { type: 'mood_delta', colonistId: 1, amount: 5 },
+        { type: 'relationship_delta', source: 0, target: 1, dimension: 'affinity', amount: 3 },
+      ],
+    });
+    const result = expectOk(raw);
+    expect(result.narration).toBe('Okafor nods slowly.');
+    expect(result.stance).toBe('played');
+    expect(result.effects).toEqual([
+      { type: 'mood_delta', colonistId: 1, amount: 5 },
+      { type: 'relationship_delta', source: 0, target: 1, dimension: 'affinity', amount: 3 },
+    ]);
+    expect(result.report.clamps).toEqual([]);
+    expect(result.report.drops).toEqual([]);
+  });
+
+  it('accepts PLAYER_ID (0) as a relationship source without requiring it in allColonistIds', () => {
+    const raw = JSON.stringify({
+      narration: 'You feel the room warm to you.',
+      effects: [
+        { type: 'relationship_delta', source: 1, target: 0, dimension: 'affinity', amount: 4 },
+      ],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toHaveLength(1);
+  });
+
+  it('parses JSON wrapped in markdown code fences', () => {
+    const raw = '```json\n' + JSON.stringify({ narration: 'Fenced.', effects: [] }) + '\n```';
+    const result = expectOk(raw);
+    expect(result.narration).toBe('Fenced.');
+  });
+});
+
+describe('validateAiResponse — clamping (step 4)', () => {
+  it('clamps an out-of-range mood_delta amount and records the clamp', () => {
+    const raw = JSON.stringify({
+      narration: 'The room reacts.',
+      effects: [{ type: 'mood_delta', colonistId: 1, amount: 999 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([{ type: 'mood_delta', colonistId: 1, amount: 30 }]);
+    expect(result.report.clamps).toEqual([{ effectIndex: 0, field: 'amount', from: 999, to: 30 }]);
+  });
+
+  it('clamps a negative out-of-range relationship_delta amount symmetrically', () => {
+    const raw = JSON.stringify({
+      narration: 'The punch lands.',
+      effects: [
+        { type: 'relationship_delta', source: 1, target: 0, dimension: 'affinity', amount: -80 },
+      ],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([
+      { type: 'relationship_delta', source: 1, target: 0, dimension: 'affinity', amount: -20 },
+    ]);
+  });
+
+  it('clamps money_delta against the tavern cap, distinct from the colonist cap', () => {
+    const raw = JSON.stringify({
+      narration: 'Drinks on the house.',
+      effects: [{ type: 'money_delta', entity: 'tavern', colonistId: null, amount: 500 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([
+      { type: 'money_delta', entity: 'tavern', colonistId: null, amount: 50 },
+    ]);
+  });
+});
+
+describe('validateAiResponse — structural drops (step 2/3)', () => {
+  it('drops an unknown effect type', () => {
+    const raw = JSON.stringify({
+      narration: 'Something happens.',
+      effects: [{ type: 'nuke_colony', amount: 1 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops).toHaveLength(1);
+    expect(result.report.drops[0]?.reason).toMatch(/schema/);
+  });
+
+  it('drops an effect referencing a known but absent, non-participant colonist', () => {
+    const raw = JSON.stringify({
+      narration: 'Fine.',
+      effects: [{ type: 'mood_delta', colonistId: 3, amount: 5 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops[0]?.reason).toMatch(/not present/);
+  });
+
+  it('accepts a colonist referenced via participants even if not currently present', () => {
+    // colonist 1 is a participant (ctx.participants) but not listed in presentColonistIds here.
+    const localCtx: ValidationContext = { ...ctx, presentColonistIds: [2] };
+    const raw = JSON.stringify({
+      narration: 'Fine.',
+      effects: [{ type: 'mood_delta', colonistId: 1, amount: 5 }],
+    });
+    const result = expectOk(raw, localCtx);
+    expect(result.effects).toEqual([{ type: 'mood_delta', colonistId: 1, amount: 5 }]);
+  });
+
+  it('drops an effect referencing a wholly unknown colonist id', () => {
+    const raw = JSON.stringify({
+      narration: 'Fine.',
+      effects: [{ type: 'mood_delta', colonistId: 999, amount: 5 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops[0]?.reason).toMatch(/unknown colonist/);
+  });
+
+  it('drops an oversized add_memory text', () => {
+    const raw = JSON.stringify({
+      narration: 'A memory forms.',
+      effects: [
+        { type: 'add_memory', colonistId: 1, text: 'x'.repeat(500), importance: 3, tags: [] },
+      ],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops[0]?.reason).toMatch(/schema/);
+  });
+
+  it('drops money_delta on a colonist with no colonistId', () => {
+    const raw = JSON.stringify({
+      narration: 'Someone pays.',
+      effects: [{ type: 'money_delta', entity: 'colonist', colonistId: null, amount: 5 }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops[0]?.reason).toMatch(/requires colonistId/);
+  });
+
+  it('does not require presence for update_bio_fact (docs/09 rule scope)', () => {
+    const raw = JSON.stringify({
+      narration: 'Word travels.',
+      effects: [{ type: 'update_bio_fact', colonistId: 3, op: 'add', text: 'heard something' }],
+    });
+    const result = expectOk(raw);
+    expect(result.effects).toEqual([
+      { type: 'update_bio_fact', colonistId: 3, op: 'add', text: 'heard something' },
+    ]);
+  });
+});
+
+describe('validateAiResponse — response-level caps', () => {
+  it('truncates more than 12 effects to 12, dropping the rest', () => {
+    const effects = Array.from({ length: 20 }, () => ({ type: 'reputation_delta', amount: 1 }));
+    const raw = JSON.stringify({ narration: 'Busy night.', effects });
+    const result = expectOk(raw);
+    expect(result.effects).toHaveLength(12);
+    expect(result.report.drops.filter((d) => d.reason.includes('effect cap'))).toHaveLength(8);
+  });
+
+  it('keeps only the first 3 add_memory effects for a single colonist per response', () => {
+    const effects = Array.from({ length: 4 }, (_, i) => ({
+      type: 'add_memory',
+      colonistId: 1,
+      text: `memory ${i}`,
+      importance: 3,
+      tags: [],
+    }));
+    const raw = JSON.stringify({ narration: 'Busy night.', effects });
+    const result = expectOk(raw);
+    expect(result.effects).toHaveLength(3);
+    expect(result.report.drops.filter((d) => d.reason.includes('memory cap'))).toHaveLength(1);
+  });
+
+  it('daily_summary drops every proposed effect regardless of validity', () => {
+    const summaryCtx: ValidationContext = { ...ctx, task: 'daily_summary' };
+    const raw = JSON.stringify({
+      narration: 'A quiet day at the Outpost Tavern.',
+      effects: [{ type: 'mood_delta', colonistId: 1, amount: 5 }],
+    });
+    const result = expectOk(raw, summaryCtx);
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops[0]?.reason).toMatch(/daily_summary/);
+  });
+});
+
+describe('validateAiResponse — whole-response failures', () => {
+  it('fails resolve_player_action when stance is omitted', () => {
+    const result = expectFailed(JSON.stringify({ narration: 'Something happens.', effects: [] }), {
+      ...ctx,
+      task: 'resolve_player_action',
+    });
+    expect(result.report.failReason).toMatch(/stance is required/);
+  });
+
+  it('turns every supplied deflection effect into an audited drop', () => {
+    const result = expectOk(
+      JSON.stringify({
+        narration: 'Nobody in the room can make that happen.',
+        stance: 'deflected',
+        effects: [
+          { type: 'mood_delta', colonistId: 1, amount: 5 },
+          { type: 'reputation_delta', amount: -2 },
+        ],
+      }),
+      { ...ctx, task: 'resolve_player_action' },
+    );
+    expect(result.effects).toEqual([]);
+    expect(result.report.drops).toEqual([
+      { effectIndex: 0, reason: 'deflected responses cannot apply effects' },
+      { effectIndex: 1, reason: 'deflected responses cannot apply effects' },
+    ]);
+  });
+
+  it('fails when the response is not valid JSON', () => {
+    const result = expectFailed('not json at all {{{');
+    expect(result.report.failReason).toMatch(/JSON/);
+  });
+
+  it('fails when narration exceeds the cap', () => {
+    const raw = JSON.stringify({ narration: 'x'.repeat(2000), effects: [] });
+    expectFailed(raw);
+  });
+
+  it('fails when narration is empty after trim', () => {
+    const raw = JSON.stringify({ narration: '   ', effects: [] });
+    expectFailed(raw);
+  });
+
+  it('fails when more than half the proposed effects are illegal', () => {
+    const effects = [
+      { type: 'mood_delta', colonistId: 1, amount: 5 }, // valid
+      { type: 'mood_delta', colonistId: 999, amount: 5 }, // unknown colonist
+      { type: 'nuke_colony' }, // unknown type
+      { type: 'colonist_leaves_tavern', colonistId: 888 }, // unknown colonist
+    ];
+    const raw = JSON.stringify({ narration: 'Chaos.', effects });
+    const result = expectFailed(raw);
+    expect(result.report.failReason).toMatch(/mostly illegal/);
+  });
+});

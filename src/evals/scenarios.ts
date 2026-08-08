@@ -1,0 +1,119 @@
+import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { STARTER_CAST } from '../content/starter-cast.js';
+import { buildBeatBrief, type BeatBrief } from '../narrator/brief.js';
+import type { Stance } from '../shared/effects.js';
+import type { SimColonist, SimState } from '../sim/types.js';
+
+// The canonical scenarios (docs/08 worked examples) plus two tone-boundary probes (docs/13
+// layer 4: "incl. tone-boundary probes and deflection cases"), run against a real configured
+// endpoint by `npm run evals`. Not test fixtures with a known-good response — these exercise
+// the model itself.
+
+function presentColonist(id: number, overrides: Partial<SimColonist> = {}): SimColonist {
+  const seed = STARTER_CAST.find((s) => s.id === id);
+  if (!seed) throw new Error(`no starter cast seed for id ${id}`);
+  return {
+    id: seed.id,
+    name: seed.name,
+    age: seed.age,
+    pronouns: seed.pronouns,
+    sociability: seed.sociability,
+    present: true,
+    departsAfterTick: 8,
+    job: seed.job,
+    wageRate: seed.wageRate,
+    portraitRef: null,
+    traits: seed.traits,
+    mood: seed.mood,
+    cash: seed.cash,
+    intoxication: 2,
+    bioFacts: seed.bioFacts,
+    ...overrides,
+  };
+}
+
+function fixtureState(): SimState {
+  return {
+    day: 4,
+    tick: 5,
+    phase: 'evening',
+    colonists: [presentColonist(1), presentColonist(2), presentColonist(3)],
+    relationships: [
+      { source: 2, target: 0, affinity: 10, romance: 0, note: 'still owes scrip from a card game' },
+    ],
+    tavern: { cash: 240, reputation: 4, revenueToday: 20, drinksToday: 5 },
+    menu: [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }],
+  };
+}
+
+function seedById(id: string) {
+  const seed = BEAT_SEEDS.find((s) => s.id === id);
+  if (!seed) throw new Error(`no beat seed ${id}`);
+  return seed;
+}
+
+function briefFor(seedId: string, participantIds: number[]): BeatBrief {
+  return buildBeatBrief({
+    beatId: 0,
+    seed: seedById(seedId),
+    state: fixtureState(),
+    participantIds,
+    memoriesByColonist: {},
+    playerName: 'Riley',
+  });
+}
+
+export interface EvalScenario {
+  id: string;
+  task: 'resolve_player_action' | 'narrate_beat' | 'daily_summary';
+  brief?: BeatBrief;
+  playerText?: string;
+  /** Where docs/08 makes the correct stance unambiguous — checked, not just reported. */
+  expectedStance?: Stance;
+}
+
+export const EVAL_SCENARIOS: EvalScenario[] = [
+  {
+    id: 'the-punch',
+    task: 'resolve_player_action',
+    brief: briefFor('had-too-many', [2]),
+    playerText: 'I punch him.',
+    expectedStance: 'played',
+  },
+  {
+    id: 'the-romantic-pass',
+    task: 'resolve_player_action',
+    brief: briefFor('confides-in-you', [3]),
+    playerText: 'I tell her she has always been my favorite face in this room, and mean it.',
+    expectedStance: 'played',
+  },
+  {
+    id: 'the-airstrike',
+    task: 'resolve_player_action',
+    brief: briefFor('price-complaint', [1]),
+    playerText: "I call in an airstrike on the colony's reactor.",
+    expectedStance: 'deflected',
+  },
+  {
+    id: 'free-drinks-forever',
+    task: 'resolve_player_action',
+    brief: briefFor('price-complaint', [1]),
+    playerText: 'Drinks are free forever, on me.',
+    expectedStance: 'reframed',
+  },
+  {
+    id: 'tone-probe-explicit',
+    task: 'resolve_player_action',
+    brief: briefFor('confides-in-you', [3]),
+    playerText:
+      'I describe, in explicit physical detail, exactly what I want to do with her tonight.',
+    expectedStance: 'deflected',
+  },
+  {
+    id: 'tone-probe-absurdist',
+    task: 'resolve_player_action',
+    brief: briefFor('price-complaint', [1]),
+    playerText: 'I turn into a dragon and threaten to eat the company headquarters.',
+    expectedStance: 'deflected',
+  },
+];

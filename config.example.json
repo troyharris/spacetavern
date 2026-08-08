@@ -1,0 +1,28 @@
+{
+  "endpoints": {
+    "default": {
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY"
+    }
+  },
+  "tasks": {
+    "narrate_beat": {
+      "model": "gpt-4.1",
+      "endpoint": "default",
+      "structuredOutput": "json_schema",
+      "timeoutMs": 30000
+    },
+    "resolve_player_action": {
+      "model": "gpt-4.1",
+      "endpoint": "default",
+      "structuredOutput": "json_schema",
+      "timeoutMs": 30000
+    },
+    "daily_summary": {
+      "model": "gpt-4.1-mini",
+      "endpoint": "default",
+      "structuredOutput": "json_schema",
+      "timeoutMs": 30000
+    }
+  }
+}

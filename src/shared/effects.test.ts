@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EFFECT_JSON_SCHEMA,
+  EFFECT_TYPES,
+  MAX_EFFECTS_PER_RESPONSE,
+  RESOLVE_PLAYER_ACTION_JSON_SCHEMA,
+  effectSchema,
+} from './effects.js';
+
+const samples: Record<(typeof EFFECT_TYPES)[number], Record<string, unknown>> = {
+  relationship_delta: {
+    type: 'relationship_delta',
+    source: 1,
+    target: 0,
+    dimension: 'affinity',
+    amount: 2,
+  },
+  mood_delta: { type: 'mood_delta', colonistId: 1, amount: 2 },
+  add_memory: {
+    type: 'add_memory',
+    colonistId: 1,
+    text: 'A memory.',
+    importance: 3,
+    tags: ['beat'],
+  },
+  update_bio_fact: { type: 'update_bio_fact', colonistId: 1, op: 'add', text: 'A fact.' },
+  update_relationship_note: {
+    type: 'update_relationship_note',
+    source: 1,
+    target: 0,
+    text: 'Wary.',
+  },
+  colonist_leaves_tavern: { type: 'colonist_leaves_tavern', colonistId: 1 },
+  money_delta: { type: 'money_delta', entity: 'tavern', colonistId: null, amount: -2 },
+  inventory_delta: { type: 'inventory_delta', itemKey: 'swill', amount: -1 },
+  reputation_delta: { type: 'reputation_delta', amount: 1 },
+  schedule_followup: {
+    type: 'schedule_followup',
+    hint: 'Talk tomorrow.',
+    participants: [1],
+    earliestDay: 2,
+    expiresDay: null,
+  },
+};
+
+describe('effect JSON Schema parity', () => {
+  it('covers exactly the canonical Zod discriminators and required fields', () => {
+    const schemaTypes = EFFECT_JSON_SCHEMA.oneOf.map((branch) => branch.properties.type.const);
+    expect(schemaTypes).toEqual(EFFECT_TYPES);
+
+    for (const branch of EFFECT_JSON_SCHEMA.oneOf) {
+      const type = branch.properties.type.const as (typeof EFFECT_TYPES)[number];
+      const sample = samples[type];
+      expect(effectSchema.safeParse(sample).success).toBe(true);
+      expect(new Set(branch.required)).toEqual(new Set(Object.keys(sample)));
+      for (const field of branch.required) {
+        const missing = { ...sample };
+        delete missing[field];
+        expect(effectSchema.safeParse(missing).success, `${type}.${field} should be required`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it('requires stance and carries the total effect cap in the resolution schema', () => {
+    expect(RESOLVE_PLAYER_ACTION_JSON_SCHEMA.required).toContain('stance');
+    expect(RESOLVE_PLAYER_ACTION_JSON_SCHEMA.properties.effects.maxItems).toBe(
+      MAX_EFFECTS_PER_RESPONSE,
+    );
+    expect(RESOLVE_PLAYER_ACTION_JSON_SCHEMA.properties.effects.items).toBe(EFFECT_JSON_SCHEMA);
+  });
+});
