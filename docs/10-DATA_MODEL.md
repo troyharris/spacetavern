@@ -6,7 +6,7 @@ One SQLite database is the entire world. There is no save/load: every applied ch
 
 ## Shape: snapshot + journal
 
-- **Snapshot tables** hold the authoritative *current* state (fast to query, what the sim loads).
+- **Snapshot tables** hold the authoritative _current_ state (fast to query, what the sim loads).
 - The **journal** is an append-only record of everything that ever happened (never updated, never deleted). It feeds diaries and daily summaries, is the audit trail for AI behavior, and — because it records applied effects and RNG stream positions — makes any historical state reconstructible for debugging.
 
 ## Tables (v1 sketch — names/columns illustrative, finalized at slice time)
@@ -30,8 +30,12 @@ followups      id, game_id, hint, participants_json, earliest_day,
 flags          game_id, scope, scope_id, key, value_json, expires_day
 journal        id(monotonic), game_id, day, tick, type, payload_json,
                rng_positions_json(null)         (append-only)
-ai_log         id, game_id, journal_id(null), task, model, request_digest,
-               response_json, validation_report_json, latency_ms, outcome
+ai_log         id, game_id, journal_id, task, model, endpoint, attempt,
+               is_fallback(legacy), request_json, raw_response_text, transport_error,
+               validation_report_json, latency_ms, outcome
+pending_day_summaries
+               game_id, day, tick, request_json, status, journal_id,
+               created_at, completed_at
 player         game_id, name, backstory, cash→(tavern.cash), reputation→(tavern)
 migrations     version, applied_at
 ```
@@ -40,16 +44,18 @@ Multiple games = multiple `game_id` partitions in one DB file (simplest ops; one
 
 ## Transaction discipline
 
-- **One tick = one transaction.** Sim step + applied effects + journal entries commit together; the UI renders only committed state. A crash mid-tick leaves the previous tick's world — never a torn state.
-- Beat resolution that awaits player input commits the *pending beat* state first (beat brief persisted), so quitting mid-question resumes with the same question.
+- **One tick = one transaction.** Sim step + tick journal + prepared beat cast/brief or empty-room reschedule + final RNG positions commit together; the UI renders only committed state. A crash mid-tick leaves the previous tick's world — never a torn state. Beat narration starts only after that transaction commits.
+- Beat resolution that awaits player input commits the _pending beat_ state first (beat brief persisted), so quitting mid-question resumes with the same question.
 - AI calls happen **outside** transactions (never hold the DB across network I/O); their validated effects apply in the next transaction.
+- End-of-day state and a unique pending-summary row commit first. Summary AI runs outside the transaction; its lifecycle journal, attempt logs, and completion marker then commit atomically. Startup and repeated `closeDay` calls resume a pending row, and the `(game_id, day)` key prevents duplicate summaries.
+- An exhausted AI task never commits substitute narration. Beat openings enter `opening_failed`, resolutions return to `awaiting_input`, and pending summaries enter `failed`; explicit retry moves them back into an in-flight status. Legacy fallback source/log fields remain readable but are never written by new runtime work.
 - SQLite in WAL mode; single writer (the local server) — no concurrency drama by construction.
 
 ## Schema versioning & migrations
 
 Infinite sandbox games must survive app updates (pillar P2 makes this non-negotiable — players cannot "start a new save" without losing their world).
 
-- `schema_version` per game + a `migrations` ledger; forward-only, transactional migrations run at app start before any game loads.
+- `schema_version` per game + a `migrations` ledger; forward-only, transactional migrations run at app start before any game loads. `CURRENT_SCHEMA_VERSION` is derived from the registered migration list, is used for new games, and the runner advances every existing game's version with each migration.
 - Journal `payload_json` is versioned by entry `type`; readers tolerate old versions (summaries/diaries only read recent spans, so old-shape tolerance is bounded in practice).
 - Effect-vocabulary versions (`09`) are recorded in journal entries so old journals remain interpretable.
 - Migration tests run against fixture DBs from prior versions (`13-TEST_STRATEGY.md`).
@@ -60,7 +66,7 @@ Only things that are not world state: app config (endpoint URLs, API keys, task�
 
 ## Backup & portability
 
-A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the UI later). Explicitly *not* a save-scumming vector at MVP: no in-app import/duplicate flow; file-system copies are outside the game's contract (a player determined to cheat their own single-player game may).
+A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the UI later). Explicitly _not_ a save-scumming vector at MVP: no in-app import/duplicate flow; file-system copies are outside the game's contract (a player determined to cheat their own single-player game may).
 
 ## Scope tiers
 
@@ -74,7 +80,11 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
 - Journal is never pruned at MVP; text volume from years of play is still trivial for SQLite.
 - The player is represented as a pseudo-colonist id in `relationships` to reuse the edge machinery.
 
+## Resolved (dated)
+
+- 2026-07-20 — `ai_log` stores full request/response JSON at slice, not template refs + variables. Dated, deliberate call for this local single-player app: the debugging/fixture-harvesting value (`npm run harvest`) outweighs the size/privacy cost while the game runs entirely on the player's own machine against their own key. Revisit if `ai_log` ever needs to be shared, exported, or synced off-device.
+- 2026-07-20 — Phase 0's database is checked in as a migration fixture. New and upgraded games must report the same version as the migration ledger, and fixture upgrades preserve world rows, journal history, and RNG positions.
+
 ## Unresolved
 
 - Exact JSON-column vs. relational-column splits (finalize at slice; bias: relational for anything the sim queries hot).
-- Whether `ai_log` stores full prompts or digests + template refs (privacy/size trade; leaning: template refs + variable values).

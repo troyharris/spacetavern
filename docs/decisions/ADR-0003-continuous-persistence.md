@@ -4,7 +4,7 @@ Status: Accepted · 2026-07-19
 
 ## Context
 
-The raw concept asked for "persistent save games supporting multiple games." During planning, the owner sharpened this into something stronger: there should be no saving or restoring at all — the game simply *is* its database, quitting is always safe, and reopening picks up exactly where things stood. Motivations: consequences must stick (no save-scumming in a game about irreversible social consequences), and a solo dev shouldn't build a save-file subsystem when a database already is one.
+The raw concept asked for "persistent save games supporting multiple games." During planning, the owner sharpened this into something stronger: there should be no saving or restoring at all — the game simply _is_ its database, quitting is always safe, and reopening picks up exactly where things stood. Motivations: consequences must stick (no save-scumming in a game about irreversible social consequences), and a solo dev shouldn't build a save-file subsystem when a database already is one.
 
 ## Decision
 
@@ -19,7 +19,7 @@ The raw concept asked for "persistent save games supporting multiple games." Dur
 ## Alternatives considered
 
 - **Conventional save slots (+ autosave)** — familiar, but invites save-scumming that directly undermines pillar P2, and adds a serialization subsystem, slot UI, and corrupted-save support burden. Rejected.
-- **Pure event sourcing (state = replay of the journal)** — maximal auditability, but replay + schema evolution over infinite games is permanent complexity for a solo dev; snapshot performance work eventually mandatory. Rejected; we keep the journal *alongside* authoritative snapshots, getting most of the audit value cheap.
+- **Pure event sourcing (state = replay of the journal)** — maximal auditability, but replay + schema evolution over infinite games is permanent complexity for a solo dev; snapshot performance work eventually mandatory. Rejected; we keep the journal _alongside_ authoritative snapshots, getting most of the audit value cheap.
 - **Snapshot-only (no journal)** — simplest, but loses the history that feeds diaries and daily summaries, and loses the audit trail for debugging AI behavior. Rejected.
 
 ## Consequences
@@ -29,4 +29,4 @@ The raw concept asked for "persistent save games supporting multiple games." Dur
 - Schema migrations become non-negotiable and permanent: players' infinite games must survive every update (migration framework + fixture-DB tests, `10`/`13`).
 - Debugging without reload: the journal + `ai_log` + RNG positions make any past state reconstructible for developers even though players can't rewind.
 - Backup is one file copy; portability is trivial.
-- Design pressure is real and accepted: since players can't undo, the game must be *fair* — warnings before ruin (insolvency grace), deflection instead of gotchas, no instant-death randomness.
+- Design pressure is real and accepted: since players can't undo, the game must be _fair_ — warnings before ruin (insolvency grace), deflection instead of gotchas, no instant-death randomness.

@@ -6,31 +6,31 @@ A colonist is a row of small numbers plus a growing body of text. The numbers dr
 
 ## Stat block (authoritative, sim-owned)
 
-| Field | Type | Notes |
-|---|---|---|
-| id | stable id | never reused, even after death/departure (post-MVP) |
-| name, age, pronouns | identity | generated at game creation |
-| job | enum-ish string | e.g. geologist, med-tech, hauler, comms, admin, botanist |
-| wage_rate | number | multiplied by colony wage index on paydays |
-| cash | number | disposable money; drinks come out of this |
-| sociability | 0–100 trait | baseline pull toward the tavern |
-| temperament traits | small fixed set | e.g. `hot_headed`, `melancholy`, `gregarious`, `private`, `romantic`, `stoic` — 2–3 per colonist, drawn from a curated list; traits bias arrival, drinking, and beat casting |
-| mood | −100..100 | drifts per tick/day; bounded deltas only |
-| intoxication | 0–5 | resets overnight |
-| health_flags | set | e.g. `injured_leg(heals_day_34)`, `chronic_cough`; MVP keeps these as flavor + attendance modifiers, not a medical system |
-| status | enum | `active` (MVP); `departed`, `deceased` (post-MVP) |
-| presence | derived | in tavern or not, arrival tick, planned stay |
+| Field               | Type            | Notes                                                                                                                                                                        |
+| ------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                  | stable id       | never reused, even after death/departure (post-MVP)                                                                                                                          |
+| name, age, pronouns | identity        | generated at game creation                                                                                                                                                   |
+| job                 | enum-ish string | e.g. geologist, med-tech, hauler, comms, admin, botanist                                                                                                                     |
+| wage_rate           | number          | multiplied by colony wage index on paydays                                                                                                                                   |
+| cash                | number          | disposable money; drinks come out of this                                                                                                                                    |
+| sociability         | 0–100 trait     | baseline pull toward the tavern                                                                                                                                              |
+| temperament traits  | small fixed set | e.g. `hot_headed`, `melancholy`, `gregarious`, `private`, `romantic`, `stoic` — 2–3 per colonist, drawn from a curated list; traits bias arrival, drinking, and beat casting |
+| mood                | −100..100       | drifts per tick/day; bounded deltas only                                                                                                                                     |
+| intoxication        | 0–5             | resets overnight                                                                                                                                                             |
+| health_flags        | set             | e.g. `injured_leg(heals_day_34)`, `chronic_cough`; MVP keeps these as flavor + attendance modifiers, not a medical system                                                    |
+| status              | enum            | `active` (MVP); `departed`, `deceased` (post-MVP)                                                                                                                            |
+| presence            | derived         | in tavern or not, arrival tick, planned stay                                                                                                                                 |
 
 Relationship scores live in their own table (`05-RELATIONSHIPS_AND_MEMORY.md`).
 
 ## Text block (AI-authored, sim-validated)
 
-| Field | Written by | Purpose |
-|---|---|---|
-| backstory | generation-time AI call | 100–150 words, fixed after creation |
-| bio_facts | effects (`update_bio_fact`) | short bullet facts that are *currently true* ("estranged from a daughter on Mars", "owes Dmitri money"); the working characterization used in prompts |
-| diary | summarization pipeline | rolling narrative memory of their time on the colony (`05-RELATIONSHIPS_AND_MEMORY.md`) |
-| memories | effects (`add_memory`) | discrete salient events with importance scores |
+| Field     | Written by                  | Purpose                                                                                                                                               |
+| --------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| backstory | generation-time AI call     | 100–150 words, fixed after creation                                                                                                                   |
+| bio_facts | effects (`update_bio_fact`) | short bullet facts that are _currently true_ ("estranged from a daughter on Mars", "owes Dmitri money"); the working characterization used in prompts |
+| diary     | summarization pipeline      | rolling narrative memory of their time on the colony (`05-RELATIONSHIPS_AND_MEMORY.md`)                                                               |
+| memories  | effects (`add_memory`)      | discrete salient events with importance scores                                                                                                        |
 
 The split matters: prompts are assembled from **stat block + bio_facts + hot memories + relevant relationship lines**, never from the full history. Text fields have hard length caps enforced at validation.
 

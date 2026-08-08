@@ -6,15 +6,15 @@ Terminology (see `GLOSSARY.md`): a **beat** is a narrated dramatic moment in a t
 
 ## Event taxonomy
 
-| Class | Example | Player input? | AI call |
-|---|---|---|---|
-| **Ambient** | "Someone's welding torch flickers past the porthole. Okafor orders another swill." | no | none — template pool |
-| **Global colony event** | supply ship delayed; accident in shaft 2; company inspection announced | sometimes (a decision variant exists) | narrate + effects |
-| **Tavern decision** | health inspector at the door; two haulers want to run a card game; company rep demands a cut | yes — free text | narrate + resolve |
-| **Colonist↔player** | a regular confides in you; someone's had too many; a complaint about prices | yes — free text | narrate + resolve |
-| **Colonist↔colonist** | an argument flares; a quiet reconciliation; flirtation across the bar | optional intervention window | narrate + effects |
+| Class                   | Example                                                                                      | Player input?                         | AI call              |
+| ----------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------- |
+| **Ambient**             | "Someone's welding torch flickers past the porthole. Okafor orders another swill."           | no                                    | none — template pool |
+| **Global colony event** | supply ship delayed; accident in shaft 2; company inspection announced                       | sometimes (a decision variant exists) | narrate + effects    |
+| **Tavern decision**     | health inspector at the door; two haulers want to run a card game; company rep demands a cut | yes — free text                       | narrate + resolve    |
+| **Colonist↔player**     | a regular confides in you; someone's had too many; a complaint about prices                  | yes — free text                       | narrate + resolve    |
+| **Colonist↔colonist**   | an argument flares; a quiet reconciliation; flirtation across the bar                        | optional intervention window          | narrate + effects    |
 
-Ambient content is *real content*: a curated, tagged template pool rendered from journal entries (arrivals, orders, weather, mood) with variable substitution. It costs nothing and guarantees P3 ("every tick shows life").
+Ambient content is _real content_: a curated, tagged template pool rendered from journal entries (arrivals, orders, weather, mood) with variable substitution. It costs nothing and guarantees P3 ("every tick shows life").
 
 ## The scheduler (deterministic)
 
@@ -23,7 +23,7 @@ Runs each tick after the sim step:
 1. **Budget check.** Each evening has a pacing budget (**assumption: 2–4 narrated beats**, drawn per-day from the seed, weighted toward 3). One narrated beat max per tick; never two heavy beats back-to-back (a cooldown tick after decision-class beats).
 2. **Candidate collection.** From the sim: tension pairs present (low/high affinity extremes, high romance), extreme moods, active flags (grieving, indebted, insolvency warnings), economy signals, and scheduled follow-ups whose day has come.
 3. **Selection.** Weighted draw from candidates with: class mixing (don't repeat the same class twice in a row), spotlight rotation (recently-featured colonists are down-weighted), and story-continuation bonus (follow-ups outrank fresh threads).
-4. **Casting & briefing.** The chosen candidate becomes a **beat brief**: class, participants, the sim facts that caused it, relevant hot context, and the effect budget the resolution may spend (`09-AI_CONTRACTS.md`). The brief — not the model — defines what the beat is *about*.
+4. **Casting & briefing.** The chosen candidate becomes a **beat brief**: class, participants, the sim facts that caused it, relevant hot context, and the effect budget the resolution may spend (`09-AI_CONTRACTS.md`). The brief — not the model — defines what the beat is _about_.
 
 Global colony events are scheduled at day granularity (end-of-day roll, weighted by recent-event drought and economy state) and surface either as morning news or as an in-evening beat.
 
@@ -33,16 +33,16 @@ Resolutions may include a `schedule_followup` effect: `{hint, participants, earl
 
 ## Decision beats and intervention windows
 
-- **Decision beats** pause the tick awaiting player free text (`08-PLAYER_ACTIONS.md`). The player may always explicitly *let it pass* — inaction is a valid, consequential choice (narrated as such).
+- **Decision beats** pause the tick awaiting player free text (`08-PLAYER_ACTIONS.md`). The player may always explicitly _let it pass_ — inaction is a valid, consequential choice (narrated as such).
 - **Colonist↔colonist beats** resolve autonomously by default, but some expose an intervention window: the narration ends with the situation open ("Dmitri's fist is already clenched—"), and the player has one tick to act unprompted before the follow-up beat auto-resolves it next tick.
 
 ## Authored vs. generated content
 
-Beat *briefs* are structured data; narration is generated. A library of **authored event seeds** (hand-written brief templates: the inspector, the card game, payday brawls, homesick karaoke night) gives quality floors and tone anchors, mixed with **systemic candidates** derived purely from sim state. MVP target: **assumption — ~20 authored seeds** across classes, growable as pure content.
+Beat _briefs_ are structured data; narration is generated. A library of **authored event seeds** (hand-written brief templates: the inspector, the card game, payday brawls, homesick karaoke night) gives quality floors and tone anchors, mixed with **systemic candidates** derived purely from sim state. MVP target: **assumption — ~20 authored seeds** across classes, growable as pure content.
 
 ## Failure behavior
 
-If narration/resolution fails after the retry ladder (`09-AI_CONTRACTS.md`): the beat downgrades — a template line acknowledges the moment generically, no effects apply, and the candidate returns to the pool with a cooldown. The evening never blocks on a dead API (core principle).
+If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACTS.md`), no prose or effects are substituted. The exact committed beat remains pending, the failure is logged, and the player explicitly retries. A failed opening has its own retry state; a failed response returns to the same question with the attempted input retained (ADR-0007).
 
 ## Scope tiers
 

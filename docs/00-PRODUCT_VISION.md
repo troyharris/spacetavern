@@ -8,11 +8,11 @@ You run the only tavern on a remote research colony: a text-based, turn-based sa
 
 ## The fantasy
 
-The player is not a hero. They are the bartender — the person everyone talks to, the room where the colony's grief, romance, gossip, and grudges play out. The tone is 1980s working-class sci-fi (the *Alien*/*Outland* register): flickering CRT terminals, cramped corridors, company scrip, people far from home doing hard jobs. The tavern is the warm room in a cold place.
+The player is not a hero. They are the bartender — the person everyone talks to, the room where the colony's grief, romance, gossip, and grudges play out. The tone is 1980s working-class sci-fi (the _Alien_/_Outland_ register): flickering CRT terminals, cramped corridors, company scrip, people far from home doing hard jobs. The tavern is the warm room in a cold place.
 
 ## What makes it distinct
 
-1. **Emergent, personal stories.** Twenty-five simulated colonists with money, jobs, moods, relationships, and memories. The drama isn't scripted; it grows out of the simulation and is *narrated* by AI, so no two games are alike.
+1. **Emergent, personal stories.** Twenty-five simulated colonists with money, jobs, moods, relationships, and memories. The drama isn't scripted; it grows out of the simulation and is _narrated_ by AI, so no two games are alike.
 2. **Free-text agency.** When something happens at the bar, the player types what they do — anything. Punch the drunk. Comp the widow's drinks. Flirt with the geologist. The game rolls with it, and the consequences persist.
 3. **Consequences stick.** There is no save/load. The game state lives continuously in a database; quitting just pauses the world. What you did last Tuesday is still true.
 4. **A real (small) business.** Prices, stock, wages, and colony fortunes form a legible economy. Run the tavern into the ground and the game ends.
@@ -32,9 +32,11 @@ Players who enjoy Dwarf Fortress / RimWorld-style emergent storytelling but want
 These four tiers are used throughout the planning docs. Anything not explicitly in a tier is deferred.
 
 ### Tier 1 — First playable vertical slice
+
 One evening, ~5 colonists, full tick loop: arrivals, drink purchases, one AI-narrated colonist↔player interaction resolved from free-text input, end-of-day summary, continuous persistence across quit/reopen. No economy dynamics, no death, no colonist↔colonist drama. Exit criterion: **an evening of play is genuinely fun and the AI contract holds up.**
 
 ### Tier 2 — Minimum viable release (MVP)
+
 - Full roster of 25 colonists + player character
 - Working economy: colony wage index, supply costs, player-set prices, demand response, stock, profit
 - Bankruptcy as the game-over condition
@@ -45,9 +47,11 @@ One evening, ~5 colonists, full tick loop: arrivals, drink purchases, one AI-nar
 - Text-only 1980s-terminal UI
 
 ### Tier 3 — Long-term vision
+
 Everything in the raw idea running deep: romance arcs up to marriage, deaths and departures with generated replacement colonists, colony-destroying catastrophes, rich colony-economy storylines, pixel-art backdrops, dynamic AI-generated portraits, seasons/shipments/long-arc colony narratives.
 
 ### Tier 4 — Possible future features (unscheduled)
+
 - Generative portrait pipeline (deferred in `decisions/ADR-0006-portraits-deferred.md`)
 - Player-configurable tone setting (grim ↔ light)
 - Hostable multi-user deployment

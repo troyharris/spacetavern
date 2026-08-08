@@ -24,23 +24,23 @@ player text
   → render narration
 ```
 
-One call does interpretation *and* resolution — a separate "intent parser" step is deliberately avoided (extra cost/latency, and the fiction doesn't need a taxonomy of verbs; it needs consequences). The structured response carries: narration, effects, and classification metadata (see deflection below).
+One call does interpretation _and_ resolution — a separate "intent parser" step is deliberately avoided (extra cost/latency, and the fiction doesn't need a taxonomy of verbs; it needs consequences). The structured response carries: narration, effects, and classification metadata (see deflection below).
 
 ## The honesty principle
 
-If the player's action is *possible in fiction*, it happens — even when unwise. The model is instructed never to soften an action into something else ("you consider punching him") and never to block on wisdom grounds. Consequences do the moral arguing (worked examples below).
+If the player's action is _possible in fiction_, it happens — even when unwise. The model is instructed never to soften an action into something else ("you consider punching him") and never to block on wisdom grounds. Consequences do the moral arguing (worked examples below).
 
 ## The deflection policy (in-fiction, never a form error)
 
 Some input can't or won't be honored. The response contract includes a `stance` field:
 
-| stance | Meaning | Example input → response shape |
-|---|---|---|
-| `played` | action happens as stated | "I punch him" → it lands, with consequences |
-| `reframed` | honored at the scale the fiction allows | "I give everyone free drinks forever" → tonight's round is on the house (a `money_delta`/flag), narrated as the grand gesture it was; "forever" is not a thing the ledger does |
-| `deflected` | impossible or out-of-tone; the *moment* still responds | "I call in an airstrike" → "Nobody's coming to bomb Krieger Station over a spilled drink. The room waits to see what you actually do."; explicit content → the scene fades tastefully / the colonist redirects, per tone rules |
+| stance      | Meaning                                                | Example input → response shape                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `played`    | action happens as stated                               | "I punch him" → it lands, with consequences                                                                                                                                                                                    |
+| `reframed`  | honored at the scale the fiction allows                | "I give everyone free drinks forever" → tonight's round is on the house (a `money_delta`/flag), narrated as the grand gesture it was; "forever" is not a thing the ledger does                                                 |
+| `deflected` | impossible or out-of-tone; the _moment_ still responds | "I call in an airstrike" → "Nobody's coming to bomb Krieger Station over a spilled drink. The room waits to see what you actually do."; explicit content → the scene fades tastefully / the colonist redirects, per tone rules |
 
-Deflections cost nothing mechanically (no effects) and never break character. Repeated absurdist input just becomes a bartender with a reputation for talking nonsense — the world absorbing it *is* the response.
+Deflections cost nothing mechanically (no effects) and never break character. Repeated absurdist input just becomes a bartender with a reputation for talking nonsense — the world absorbing it _is_ the response.
 
 ## Tone boundaries (enforced here and in every prompt)
 

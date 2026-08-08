@@ -6,10 +6,10 @@ Pillar P5: small numbers, legible economy. Every mechanism here should be explai
 
 ## The levers (colony level)
 
-| Lever | Range | Meaning |
-|---|---|---|
-| wage_index | ~0.5–1.5 | multiplier on all colonist wages; the colony's health in one number |
-| supply_cost_index | ~0.5–2.0 | multiplier on the tavern's cost of goods (shipments, shortages) |
+| Lever             | Range    | Meaning                                                             |
+| ----------------- | -------- | ------------------------------------------------------------------- |
+| wage_index        | ~0.5–1.5 | multiplier on all colonist wages; the colony's health in one number |
+| supply_cost_index | ~0.5–2.0 | multiplier on the tavern's cost of goods (shipments, shortages)     |
 
 Both drift slowly toward 1.0 and get shoved by global events ("the company cut hazard pay": wage_index −0.15 for 20 days; "supply ship delayed": supply_cost_index +0.4 until arrival). Shoves arrive as validated effects or authored event data — bounded, with decay/expiry.
 
@@ -39,7 +39,7 @@ Per present colonist per tick:
 
 `P(order) = base_thirst(traits, mood, intoxication) × price_response(price/reference) × affordability(cash)`
 
-- `price_response` is a simple downward curve; cheap prices boost volume but can attract over-intoxication beats; high prices suppress visits *and* orders (feeds back into the arrival model, `03`).
+- `price_response` is a simple downward curve; cheap prices boost volume but can attract over-intoxication beats; high prices suppress visits _and_ orders (feeds back into the arrival model, `03`).
 - Colonists pick menu items by trait and cash (haulers drink swill; the administrator orders the import).
 - Broke colonists don't order — they may still visit (and may ask for credit: an event hook, not a ledger feature at MVP).
 
@@ -64,8 +64,11 @@ Global events push levers (wage/supply indices), never edit the tavern's books d
 - 3 menu items; 3-day insolvency grace; payday every 7 days; restock arrives next morning. All tunable data.
 - Colonist personal economies are wages-and-drinks only (no rent/food ledger for colonists — their other spending is implicit).
 
+## Resolved (dated)
+
+- 2026-07-20 — Currency name: **scrip** (`GLOSSARY.md`; `CURRENCY_NAME` in `src/content/tuning.ts`). Denominations otherwise unspecified — whole-number amounts only so far.
+
 ## Unresolved
 
-- Currency name and denominations (flavor, but touches all copy — decide once in `GLOSSARY.md`).
 - Exact demand-curve shape and coefficients (slice tuning work).
 - Whether tavern reputation modifies demand directly or only via arrivals (leaning: arrivals only, single path — simpler to reason about).

@@ -2,7 +2,7 @@
 
 Status: Draft v0.1 (2026-07-19)
 
-Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by *doneness*, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
+Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
 ## Phase 0 — Walking skeleton
 
@@ -12,7 +12,7 @@ Scaffold the real architecture at minimum width: repo, TypeScript config, module
 
 ## Phase 1 — Vertical slice ("one good evening")
 
-Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, one narrated decision beat with the full contract and validation ladder, daily summary, terminal skin v0, offline degradation, canonical fixtures.
+Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, one narrated decision beat with the full contract and validation ladder, daily summary, terminal skin v0, required-AI retry workflows, canonical fixtures.
 
 **Exit:** slice exit criteria from `14` — including the human one: an evening is actually fun. **Decision gate:** playtest verdict here can send us back to redesign pacing/loop before any breadth is built.
 
@@ -36,7 +36,7 @@ Complete taxonomy from `07`: global colony events with economy shoves, tavern de
 
 ## Phase 5 — MVP hardening & release
 
-Fallback-model config, offline polish, AI-status chip, accessibility baseline, settings screen, packaged start command, migration framework proven (ship one real migration), model qualification for ≥2 endpoint configs, docs for players (README: setup, keys, costs). Cut-check against `14`'s out-list.
+Required-AI setup/error polish, AI-status chip, accessibility baseline, settings screen, packaged start command, migration framework proven (ship one real migration), model qualification for ≥2 endpoint configs, docs for players (README: setup, keys, costs). Cut-check against `14`'s out-list.
 
 **Exit:** MVP in/out lists satisfied exactly; layers 1–5 green; a stranger installs from README alone and plays three days.
 

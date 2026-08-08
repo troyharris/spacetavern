@@ -4,7 +4,7 @@ Status: Accepted · 2026-07-19
 
 ## Context
 
-Core principle: expensive model calls are reserved for situations where they materially improve the player's experience. Interview decision: the owner's posture is **quality-first** — the emergent storytelling *is* the product, so the narrative-bearing calls should default to strong models. These are compatible because the architecture already minimizes call *count* (sim decides, AI narrates: ambient play costs nothing; ~2–4 narrated beats + 1 summary per evening).
+Core principle: expensive model calls are reserved for situations where they materially improve the player's experience. Interview decision: the owner's posture is **quality-first** — the emergent storytelling _is_ the product, so the narrative-bearing calls should default to strong models. These are compatible because the architecture already minimizes call _count_ (sim decides, AI narrates: ambient play costs nothing; ~2–4 narrated beats + 1 summary per evening).
 
 ## Decision
 
@@ -16,7 +16,7 @@ Core principle: expensive model calls are reserved for situations where they mat
 2. Cost is governed primarily by **architecture** (pacing budget, one beat per tick, soft cap on unprompted actions, bounded retry ladder) rather than by model downgrading.
 3. Task→model mapping lives in config (ADR-0004); players can dial any task up or down. A settings screen shows the current mapping (read-mostly at MVP).
 4. The eval harness (`13`) publishes per-model contract-compliance and quality notes, so "cheaper" configurations are qualified options, not guesses.
-5. Worst-case per-evening call ceiling is documented and tested: (pacing budget + unprompted cap + summary) × (1 retry + 1 fallback) — a bounded, predictable number.
+5. Worst-case automatic call ceiling is documented and tested: (pacing budget + unprompted cap + summary) × 2 attempts — a bounded, predictable number. Player-triggered retries are separately explicit.
 
 ## Alternatives considered
 
@@ -28,5 +28,9 @@ Core principle: expensive model calls are reserved for situations where they mat
 
 - An evening's spend is dominated by a handful of strong-model calls; the mechanism keeping that affordable is the beat budget, which is also the pacing design — one lever, two jobs.
 - Players with local models or tight budgets remap tasks in config without touching code.
-- Fallback models (retry ladder rung 3) should generally be a *different* endpoint/family than the primary, so provider outages degrade to cheaper prose instead of no prose.
 - If future features add call sites (multi-turn beats, streaming), they must state their tier and their addition to the per-evening ceiling in this ADR's terms.
+
+## Amendment
+
+- 2026-08-08 — ADR-0007 supersedes the fallback-model rung. Tiering still selects one configured
+  model per task; exhausted attempts persist the work for explicit retry.

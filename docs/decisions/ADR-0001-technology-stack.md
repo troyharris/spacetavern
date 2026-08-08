@@ -24,7 +24,7 @@ Solo developer building a local-first, text-heavy browser game, working heavily 
 - **Svelte/SolidJS frontend** — genuinely nice for this UI shape, but React's training-corpus depth and ecosystem make it the safer choice for agent-driven maintenance; the UI layer is deliberately thin either way. Rejected in favor of React.
 - **Next.js / full-stack frameworks** — server components and framework conventions add magic where we want explicitness; we're serving one SPA and an API from one process. Rejected.
 - **Tauri/Electron desktop packaging** — heavier build/distribution machinery; localhost browser is sufficient and simpler. Deferred (revisitable post-MVP without architectural change).
-- **Postgres / embedded document DBs** — operational overkill vs. SQLite's one-file world, which also *is* the persistence story (ADR-0003). Rejected.
+- **Postgres / embedded document DBs** — operational overkill vs. SQLite's one-file world, which also _is_ the persistence story (ADR-0003). Rejected.
 
 ## Consequences
 

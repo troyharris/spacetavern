@@ -20,16 +20,16 @@ The simulation is a pure, deterministic, seeded state machine: `(state, action, 
 ## Per-tick pipeline (deterministic, in order)
 
 1. **Departures.** Each present colonist checks stay-duration and state (broke, upset, shift starting) → may leave.
-2. **Arrivals.** Each absent, off-shift colonist evaluates an arrival score → probability of entering this hour:
+2. **Arrivals.** Each colonist who was absent at the start of the tick and is off-shift evaluates an arrival score → probability of entering this hour. A colonist who departs in step 1 cannot re-enter during the same tick:
    - base sociability (trait) and habit (regulars weight higher)
    - disposable cash vs. current price level
-   - mood (low mood can drive drinking *or* isolation, per trait)
+   - mood (low mood can drive drinking _or_ isolation, per trait)
    - relationships: friends already present pull, enemies present push
    - tavern reputation and standing with the player
    - colony modifiers (post-disaster mourning, payday surge)
 3. **Purchases.** Each present colonist may order per the demand model in `06-ECONOMY_SPEC.md`: `P(order) = f(price vs. reference, colonist cash, mood, trait)`. Orders decrement stock, move cash, and emit journal entries. Empty stock refuses the order and emits a `stock_out` journal entry (reputation consequence).
 4. **State drift.** Small bounded mood changes (drinking, company, ambient events), intoxication tick-up (bounded; feeds beat flavor), timers/flags advance.
-5. **Beat eligibility.** The sim computes *candidate* beats with weights (who's present, tensions, flags, economy signals) and hands them to the scheduler (`07-EVENT_SYSTEM.md`). The sim proposes; the scheduler paces; the AI narrates.
+5. **Beat eligibility.** The sim computes _candidate_ beats with weights (who's present, tensions, flags, economy signals) and hands them to the scheduler (`07-EVENT_SYSTEM.md`). The sim proposes; the scheduler paces; the AI narrates.
 
 ## End-of-day pipeline
 
@@ -48,12 +48,12 @@ The simulation is a pure, deterministic, seeded state machine: `(state, action, 
 
 ## State ownership (authoritative fields)
 
-Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood, health flags, relationship scores, economy indices, day/tick counters, active flags/timers. The AI can *propose* deltas to a subset of these via effects; it can *author* only narrative text, memory text, and bio text.
+Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood, health flags, relationship scores, economy indices, day/tick counters, active flags/timers. The AI can _propose_ deltas to a subset of these via effects; it can _author_ only narrative text, memory text, and bio text.
 
 ## What the sim explicitly does not do
 
 - Generate prose (templates used for ambient rendering live in a content layer above the sim, keyed by journal entry types).
-- Decide beat *content* — only candidates and weights.
+- Decide beat _content_ — only candidates and weights.
 - Talk to the database directly: the sim is pure; the server persists `state'` and journal output transactionally per tick.
 
 ## Scope tiers
@@ -67,6 +67,11 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 - Payday every 7 days.
 - Intoxication is a bounded 0–5 scale affecting mood, spending, and beat flavor — not a full physiology model.
 - Stay duration is 1–4 ticks drawn at arrival, modified by events.
+
+## Resolved (dated)
+
+- 2026-07-20 — `departsAfterTick` is inclusive: it is the last tick on which a colonist remains present. Arrival assigns `arrival_tick + stay - 1`, so the configured 1–4 tick duration is exact at both boundaries.
+- 2026-08-08 — Arrival candidates are colonists who were already absent when the tick began. A colonist who leaves in the departures phase cannot re-enter until a later tick.
 
 ## Unresolved
 

@@ -12,7 +12,7 @@ The raw concept called for dynamic colonist portraits generated per game by an i
 
 1. `colonists.portrait_ref` exists (nullable) from the first schema; personnel files and the room panel lay out a portrait slot that renders empty gracefully.
 2. Sequenced return of art (Phase 8, `15`): first **user-supplied pixel-art backdrops**, then a **curated portrait pool** (hand-made art assigned by trait/job matching), and only then the **generative pipeline experiment**.
-3. Revisit criteria for the generative experiment: MVP shipped; a pool pipeline already working (it's the fallback when generation fails style checks); a candidate technique demonstrated to hold a pixel-art style consistently across ≥20 generations in a spike, at acceptable per-colonist cost.
+3. Revisit criteria for the generative experiment: MVP shipped; a curated pool pipeline already working as the quality baseline; a candidate technique demonstrated to hold a pixel-art style consistently across ≥20 generations in a spike, at acceptable per-colonist cost.
 
 ## Alternatives considered
 
@@ -22,7 +22,7 @@ The raw concept called for dynamic colonist portraits generated per game by an i
 
 ## Consequences
 
-- MVP presentation must *win* as text: font, palette, and log voice carry identity (this pressure is intentional and productive — see `12`).
+- MVP presentation must _win_ as text: font, palette, and log voice carry identity (this pressure is intentional and productive — see `12`).
 - Character attachment forms through prose alone at MVP; when portraits arrive they must match established mental images "well enough" — the pool's trait-matching exists for this, and portraits arriving as an update is a feature moment, not a retrofit.
 - No second AI provider, no image costs, no style-drift eval burden until the game has earned them.
 - The reserved `portrait_ref`/UI slots make the eventual addition a content change, not a migration/redesign.

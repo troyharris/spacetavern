@@ -20,7 +20,7 @@ The game's signature promise — "type anything, the world responds" — collide
 ## Alternatives considered
 
 - **Broad validated JSON (AI edits most fields, validation rejects illegal writes)** — flexible, but the reject-list grows forever, validation bugs become exploits, and testing must prove a negative. Rejected.
-- **AI-as-director (model examines state each tick and decides what happens)** — maximal emergence; but every tick costs money and latency, coherence degrades, and the game becomes untestable and unplayable offline. Rejected.
+- **AI-as-director (model examines state each tick and decides what happens)** — maximal emergence; but every tick costs money and latency, weakens deterministic authority, and makes failures impossible to reproduce cleanly. Rejected.
 - **Tiered authority (routine constrained + special high-tier contracts)** — this is where we'll _end up_ post-MVP (death/departure contracts), but as an extension of the constrained vocabulary, not a parallel loophole. Adopted as future extension pattern, not as a v1 relaxation.
 
 ## Consequences

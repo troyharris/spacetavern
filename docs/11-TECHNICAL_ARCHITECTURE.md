@@ -33,8 +33,8 @@ A local-first web app: one process serves the game to a browser at localhost. Ty
 ## Module boundaries (the rules that keep it maintainable)
 
 - **`sim/`** — pure functions, zero I/O, zero imports from other modules. `(state, action, rng) → (state', journalEntries)`. The only module allowed to change world state, and it can't even persist it. Fully unit-testable in memory.
-- **`narrator/`** — turns sim output into beat briefs and prompts; validates AI responses (schema → rules → clamps) into applicable actions. Imports sim *types* only. Owns prompt templates and the effect vocabulary.
-- **`ai/`** — one thin client speaking the OpenAI-compatible API; per-task config `{baseUrl, model, structuredOutputMode, timeout, fallback}`. Knows nothing about the game. Retry ladder lives here; interpretation of failures lives in narrator/orchestrator.
+- **`narrator/`** — turns sim output into beat briefs and prompts; validates AI responses (schema → rules → clamps) into applicable actions. Imports sim _types_ only. Owns prompt templates and the effect vocabulary.
+- **`ai/`** — one thin client speaking the OpenAI-compatible API; per-task config `{baseUrl, model, structuredOutputMode, timeout}`. Knows nothing about the game. The bounded same-model retry lives here; interpretation of failures lives in narrator/orchestrator.
 - **`store/`** — SQLite access, transactions, migrations, journal/ai_log writers. No game logic.
 - **`orchestrator/`** — the conductor: tick protocol (`02`), pending-beat lifecycle, end-of-day sequence, background tasks (diary compression). The only module that touches everything; kept thin and boring.
 - **`server/`** — HTTP layer (routes, SSE for in-flight narration status), serves the built UI. No game logic.
@@ -46,17 +46,18 @@ Dependency direction: `ui → shared ← server → orchestrator → {sim, narra
 
 ## Key protocols
 
-- **Tick:** UI posts `advance` → orchestrator runs sim step in memory → commits transaction → if a beat needs narration, responds with committed sim results + `beat_pending`; narration proceeds async and lands via SSE; effects commit as a follow-up transaction linked in the journal.
+- **Tick:** UI posts `advance` → orchestrator runs the sim and deterministically prepares beat casting in memory → one transaction commits the tick snapshot/journal, beat brief or empty-room reschedule, and final RNG positions → only then does async narration begin; effects commit as a follow-up transaction linked in the journal.
 - **Pending input:** decision beats persist as pending state (`10`); any later session (post-refresh, post-quit) resumes them identically.
-- **Offline/AI-down mode:** the app runs fully without an endpoint — ambient play, ledger, summaries via deterministic fallbacks; beats downgrade per `09`. A status chip in the UI shows degraded narration. This is a first-class mode (used by tests and demos), not an error page.
+- **End of day:** deterministic rollover plus a pending-summary work row commits first; AI runs outside the transaction, and startup/repeated close requests resume the idempotent work until exactly one summary is committed.
+- **Required-AI failure mode:** configuration is validated before the database opens. If a configured model later fails, deterministic state remains committed but story progress pauses in a persisted retry state. A status chip and task-specific retry control make the failure explicit; no substitute prose is generated (ADR-0007).
 
 ## Configuration
 
-One config file + env for secrets: `{ endpoints: {default: {baseUrl, apiKey}}, tasks: {narrate_beat: {model, endpoint?, fallbackModel?}, ...}, game: {tuning overrides} }`. No model name appears anywhere outside config (core principle). Sensible defaults ship for OpenAI and OpenRouter shapes; local endpoints (e.g. Ollama) are config-only.
+One required config file + env for secrets: `{ endpoints: {default: {baseUrl, apiKey?}}, tasks: {narrate_beat: {model, endpoint?, structuredOutput?, timeoutMs?}, ...} }`. No model name appears anywhere outside config (core principle). A configured endpoint may be bearerless (for example, a local server); absence of an API key simply omits the header. Local endpoints (e.g. Ollama) are config-only.
 
 ## Failure handling (application level)
 
-- AI failures: ladder + degradation in `09`; never blocks a tick.
+- AI failures: two bounded attempts, then a persisted player-triggered retry state (`09`).
 - DB failures: fail loud and stop (the world's integrity outranks uptime); WAL + single-writer makes this rare.
 - Crash recovery: transactions guarantee last-committed-tick consistency; startup integrity check verifies pending-beat coherence.
 - Background tasks (diary compression) are queued in-DB, idempotent, retried nightly — never block play.
@@ -68,7 +69,7 @@ One config file + env for secrets: `{ endpoints: {default: {baseUrl, apiKey}}, t
 ## Scope tiers
 
 - **Slice:** all modules exist with narrow interfaces (walking skeleton), single endpoint config, SSE optional (polling acceptable).
-- **MVP:** fallback models, offline mode polish, background task queue, packaged start command.
+- **MVP:** required-AI setup polish, retry/error UX, background task queue, packaged start command.
 - **Future:** hostable multi-user variant (would add auth + per-user key handling — explicitly out of scope now), Tauri wrapper.
 
 ## Assumptions
@@ -78,8 +79,12 @@ One config file + env for secrets: `{ endpoints: {default: {baseUrl, apiKey}}, t
 
 ## Unresolved
 
-- Exact API surface (finalized alongside slice implementation).
+- Streaming narration post-slice: worth building once beats stream token-by-token, or does polling stay good enough through MVP?
 
 ## Resolved (dated)
 
 - 2026-07-19 — Monorepo layout: single package (not npm workspaces), decided at Phase 0 scaffold. See `docs/OPEN_QUESTIONS.md` and ADR-0001's dated note.
+- 2026-07-20 — API surface finalized for the slice: `GET/POST /api/games`, `GET /api/games/:id`, `POST /api/games/:id/{advance,respond,pass,retry-beat,close-day,open-day}`, `GET /api/games/:id/beat` (poll). See `src/shared/api.ts` (source of truth) and `src/server/app.ts`. The `retry-beat` endpoint was added by ADR-0007 on 2026-08-08.
+- 2026-07-20 — Narration lands via polling, not SSE (both were allowed — "SSE optional (polling acceptable)"). The UI polls `GET /api/games/:id/beat` every ~800ms while a beat is `narrating`/`resolving` (`src/ui/Bar.tsx`); the async work itself runs via an in-memory tracked-promise map (`src/orchestrator/inFlight.ts`) so a poll never double-fires an AI call, and a crash/restart's "nothing in flight" is exactly the signal the startup integrity check needs.
+- 2026-07-20 — Tick-time beat preparation and durable daily summaries use the atomic/resumable protocols above; failure-injection tests cover rollback, post-commit recovery, AI-call failure, and pre-finalization failure.
+- 2026-08-08 — ADR-0007 removes runtime fallback/offline play. Missing configuration fails startup; exhausted calls persist explicit retry states without narration or effects.
