@@ -54,14 +54,42 @@ export interface SimTavern {
   /** Running tallies for the day; reset by end-of-day (docs/03 end-of-day pipeline). */
   revenueToday: number;
   drinksToday: number;
+  /** Latent Phase 2 accounting fields; migration 009 activates their gameplay paths. */
+  openingCash: number;
+  costOfGoodsToday: number;
+  restockSpendToday: number;
+  otherIncomeToday: number;
+  otherExpenseToday: number;
+  upkeep: number;
+  insolvencySinceDay: number | null;
 }
 
 export interface SimMenuItem {
   key: string;
   name: string;
+  displayOrder: number;
+  unitCost: number;
+  referencePrice: number;
   price: number;
   /** null = infinite stock (slice: docs/06 "one drink type, fixed price, infinite stock"). */
   stock: number | null;
+  pendingRestock: number;
+}
+
+export type EconomyIndex = 'wage' | 'supply_cost';
+
+export interface SimEconomyShove {
+  id: string;
+  index: EconomyIndex;
+  amount: number;
+  startDay: number;
+  decayDays: number;
+}
+
+export interface SimEconomy {
+  wageIndex: number;
+  supplyCostIndex: number;
+  activeShoves: SimEconomyShove[];
 }
 
 export type SimPhase = 'evening' | 'closed';
@@ -74,6 +102,7 @@ export interface SimState {
   relationships: SimRelationship[];
   tavern: SimTavern;
   menu: SimMenuItem[];
+  economy: SimEconomy;
 }
 
 export type SimAction = { type: 'advance' };

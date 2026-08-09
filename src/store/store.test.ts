@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { createRng } from '../sim/rng.js';
+import { runTick } from '../sim/tick.js';
+import { snapshotToSimState } from '../orchestrator/stateMapping.js';
 import { openDb } from './db.js';
 import {
   appendJournal,
@@ -14,10 +17,47 @@ import {
   type ColonistInput,
 } from './gameRepo.js';
 import { CURRENT_SCHEMA_VERSION, runMigrations } from './migrations/index.js';
+import { migration001Init } from './migrations/001-init.js';
+import { migration002Slice } from './migrations/002-slice.js';
+import { migration003ColonistsCompositeKey } from './migrations/003-colonists-composite-key.js';
+import { migration004ColonistProfile } from './migrations/004-colonist-profile.js';
+import { migration005PendingDaySummaries } from './migrations/005-pending-day-summaries.js';
+import { migration006AiLogAttempts } from './migrations/006-ai-log-attempts.js';
 
 const BASE_PLAYER = { name: 'Keeper', backstory: '' };
 const BASE_TAVERN = { cash: 200, reputation: 0 };
 const BASE_MENU = [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }];
+
+const PHASE_1_MIGRATIONS = [
+  migration001Init,
+  migration002Slice,
+  migration003ColonistsCompositeKey,
+  migration004ColonistProfile,
+  migration005PendingDaySummaries,
+  migration006AiLogAttempts,
+];
+
+function migrateThroughPhase1(db: ReturnType<typeof openDb>): void {
+  db.exec(`
+    CREATE TABLE migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  for (const migration of PHASE_1_MIGRATIONS) {
+    const apply = db.transaction(() => {
+      migration.up(db);
+      db.prepare('UPDATE games SET schema_version = ?').run(migration.version);
+      db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        '2026-08-08T00:00:00.000Z',
+      );
+    });
+    apply();
+  }
+}
 
 function colonistInput(
   overrides: Partial<ColonistInput> & Pick<ColonistInput, 'id' | 'name' | 'sociability'>,
@@ -51,6 +91,7 @@ describe('migrations', () => {
       { version: 4, name: 'colonist-profile' },
       { version: 5, name: 'pending-day-summaries' },
       { version: 6, name: 'ai-log-attempts' },
+      { version: 7, name: 'economy-foundation' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -76,6 +117,36 @@ describe('migrations', () => {
       expect(snapshot).toBeDefined();
       expect(snapshot?.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
       expect(snapshot?.rngPositions).toEqual({ arrivals: 3, purchases: 2 });
+      expect(snapshot?.tavern).toEqual({
+        cash: 200,
+        reputation: 0,
+        revenueToday: 0,
+        drinksToday: 0,
+        openingCash: 0,
+        costOfGoodsToday: 0,
+        restockSpendToday: 0,
+        otherIncomeToday: 0,
+        otherExpenseToday: 0,
+        upkeep: 0,
+        insolvencySinceDay: null,
+      });
+      expect(snapshot?.menu).toEqual([
+        {
+          key: 'swill',
+          name: 'cheap swill',
+          displayOrder: 0,
+          unitCost: 0,
+          referencePrice: 0,
+          price: 4,
+          stock: null,
+          pendingRestock: 0,
+        },
+      ]);
+      expect(snapshot?.economy).toEqual({
+        wageIndex: 1,
+        supplyCostIndex: 1,
+        activeShoves: [],
+      });
       expect(snapshot?.colonists).toEqual([
         expect.objectContaining({
           id: 1,
@@ -107,10 +178,159 @@ describe('migrations', () => {
         version: number;
       };
       expect(ledger.version).toBe(CURRENT_SCHEMA_VERSION);
+
+      const tickResult = runTick(
+        snapshotToSimState(snapshot!),
+        { type: 'advance' },
+        createRng(snapshot!.seed, snapshot!.rngPositions),
+      );
+      expect(tickResult.state.menu[0]?.stock).toBeNull();
+      expect(tickResult.state.tavern.upkeep).toBe(0);
+      expect(tickResult.state.economy).toEqual(snapshot?.economy);
     } finally {
       db.close();
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('rolls migration 007 back atomically on failure and applies cleanly afterward', () => {
+    const db = openDb(':memory:');
+    migrateThroughPhase1(db);
+    db.exec('CREATE TABLE economy (collision INTEGER)');
+
+    expect(() => runMigrations(db)).toThrow(/economy already exists/);
+    const tavernColumnsAfterFailure = db.prepare('PRAGMA table_info(tavern)').all() as {
+      name: string;
+    }[];
+    expect(tavernColumnsAfterFailure.map((column) => column.name)).not.toContain('opening_cash');
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 7').get()).toBeUndefined();
+
+    db.exec('DROP TABLE economy');
+    runMigrations(db);
+    runMigrations(db);
+
+    const migrationRows = db.prepare('SELECT version FROM migrations WHERE version = 7').all() as {
+      version: number;
+    }[];
+    expect(migrationRows).toEqual([{ version: 7 }]);
+  });
+
+  it('migrates and round-trips a schema-6 null-stock game without touching durable history', () => {
+    const db = openDb(':memory:');
+    migrateThroughPhase1(db);
+
+    db.prepare(
+      `INSERT INTO games
+         (id, name, created_at, seed, status, day, tick, schema_version, rng_positions_json, phase)
+       VALUES (42, 'Legacy Slice', '2026-08-08T00:00:00.000Z', 99, 'active', 2, 3, 6,
+               '{"arrivals":4,"purchases":5,"mood":6,"beats":2}', 'evening')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO colonists
+         (id, game_id, name, sociability, presence_json, job, traits_json, mood, cash,
+          intoxication, backstory, bio_facts_json, age, pronouns, wage_rate, portrait_ref)
+       VALUES (1, 42, 'Okafor', 90, '{"present":true,"departsAfterTick":5}', 'hauler',
+               '["gregarious"]', 12, 37, 1, 'Keeps the freight moving.', '["Won at cards"]',
+               38, 'she/her', 18, NULL)`,
+    ).run();
+    db.prepare(
+      "INSERT INTO player (game_id, name, backstory) VALUES (42, 'Riley', 'New arrival')",
+    ).run();
+    db.prepare(
+      `INSERT INTO tavern (game_id, cash, reputation, revenue_today, drinks_today)
+       VALUES (42, 217, 3, 17, 4)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO menu_items (game_id, item_key, name, price, stock)
+       VALUES (42, 'swill', 'cheap swill', 4, NULL)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note)
+       VALUES (42, 0, 1, 7, 0, 'A cautious trust')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO journal (id, game_id, day, tick, type, payload_json)
+       VALUES (77, 42, 2, 3, 'tick_advanced', '{"type":"tick_advanced","day":2,"tick":3}')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO pending_day_summaries
+         (game_id, day, tick, request_json, status, journal_id, created_at, completed_at)
+       VALUES (42, 1, 8, '{"daySlice":"legacy"}', 'failed', NULL,
+               '2026-08-08T00:00:00.000Z', NULL)`,
+    ).run();
+
+    const durableBefore = {
+      rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
+      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
+      pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
+    };
+
+    runMigrations(db);
+    const snapshot = loadGame(db, 42);
+    if (!snapshot) throw new Error('expected migrated snapshot');
+    expect(snapshot.schemaVersion).toBe(7);
+    expect(snapshot.rngPositions).toEqual({ arrivals: 4, purchases: 5, mood: 6, beats: 2 });
+    expect(snapshot.menu[0]?.stock).toBeNull();
+    expect(snapshot.tavern).toEqual({
+      cash: 217,
+      reputation: 3,
+      revenueToday: 17,
+      drinksToday: 4,
+      openingCash: 0,
+      costOfGoodsToday: 0,
+      restockSpendToday: 0,
+      otherIncomeToday: 0,
+      otherExpenseToday: 0,
+      upkeep: 0,
+      insolvencySinceDay: null,
+    });
+    expect(snapshot.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
+    expect({
+      rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
+      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
+      pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
+    }).toEqual(durableBefore);
+
+    snapshot.tavern = {
+      ...snapshot.tavern,
+      openingCash: 190,
+      costOfGoodsToday: 13,
+      restockSpendToday: 21,
+      otherIncomeToday: 5,
+      otherExpenseToday: 2,
+      upkeep: 18,
+      insolvencySinceDay: 2,
+    };
+    snapshot.menu[0] = {
+      ...snapshot.menu[0]!,
+      displayOrder: 2,
+      unitCost: 6,
+      referencePrice: 10,
+      stock: null,
+      pendingRestock: 9,
+    };
+    snapshot.economy = {
+      wageIndex: 0.875,
+      supplyCostIndex: 1.125,
+      activeShoves: [
+        { id: 'shortage-1', index: 'supply_cost', amount: 0.125, startDay: 2, decayDays: 4 },
+      ],
+    };
+    saveSnapshot(db, snapshot);
+    expect(loadGame(db, 42)).toEqual(snapshot);
+    expect({
+      rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
+      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
+      pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
+    }).toEqual({
+      rng: durableBefore.rng,
+      relationships: durableBefore.relationships,
+      journal: durableBefore.journal,
+      pending: durableBefore.pending,
+    });
   });
 });
 
@@ -210,8 +430,32 @@ describe('gameRepo', () => {
         },
       ],
       relationships: [],
-      tavern: { cash: 200, reputation: 0, revenueToday: 0, drinksToday: 0 },
-      menu: [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }],
+      tavern: {
+        cash: 200,
+        reputation: 0,
+        revenueToday: 0,
+        drinksToday: 0,
+        openingCash: 0,
+        costOfGoodsToday: 0,
+        restockSpendToday: 0,
+        otherIncomeToday: 0,
+        otherExpenseToday: 0,
+        upkeep: 0,
+        insolvencySinceDay: null,
+      },
+      menu: [
+        {
+          key: 'swill',
+          name: 'cheap swill',
+          displayOrder: 0,
+          unitCost: 0,
+          referencePrice: 0,
+          price: 4,
+          stock: null,
+          pendingRestock: 0,
+        },
+      ],
+      economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
       player: { name: 'Keeper', backstory: '' },
     });
   });
@@ -243,7 +487,32 @@ describe('gameRepo', () => {
       intoxication: 1,
       bioFacts: ['A new fact'],
     };
-    snapshot.tavern = { cash: 204, reputation: 1, revenueToday: 4, drinksToday: 1 };
+    snapshot.tavern = {
+      cash: 204,
+      reputation: 1,
+      revenueToday: 4,
+      drinksToday: 1,
+      openingCash: 199,
+      costOfGoodsToday: 2,
+      restockSpendToday: 7,
+      otherIncomeToday: 3,
+      otherExpenseToday: 1,
+      upkeep: 18,
+      insolvencySinceDay: 1,
+    };
+    snapshot.menu[0] = {
+      ...snapshot.menu[0]!,
+      displayOrder: 1,
+      unitCost: 3,
+      referencePrice: 6,
+      price: 7,
+      pendingRestock: 5,
+    };
+    snapshot.economy = {
+      wageIndex: 0.9,
+      supplyCostIndex: 1.2,
+      activeShoves: [{ id: 'test-shove', index: 'wage', amount: -0.1, startDay: 1, decayDays: 3 }],
+    };
     snapshot.relationships = [{ sourceId: 0, targetId: 1, affinity: 5, romance: 0, note: null }];
     saveSnapshot(db, snapshot);
 

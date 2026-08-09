@@ -5,6 +5,7 @@ import { migration003ColonistsCompositeKey } from './003-colonists-composite-key
 import { migration004ColonistProfile } from './004-colonist-profile.js';
 import { migration005PendingDaySummaries } from './005-pending-day-summaries.js';
 import { migration006AiLogAttempts } from './006-ai-log-attempts.js';
+import { migration007EconomyFoundation } from './007-economy-foundation.js';
 
 export interface Migration {
   version: number;
@@ -20,6 +21,7 @@ const MIGRATIONS: Migration[] = [
   migration004ColonistProfile,
   migration005PendingDaySummaries,
   migration006AiLogAttempts,
+  migration007EconomyFoundation,
 ];
 
 /** The one authoritative application schema version used by migrations and new games. */

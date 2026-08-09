@@ -38,8 +38,19 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       reputation: snapshot.tavern.reputation,
       revenueToday: snapshot.tavern.revenueToday,
       drinksToday: snapshot.tavern.drinksToday,
+      openingCash: snapshot.tavern.openingCash,
+      costOfGoodsToday: snapshot.tavern.costOfGoodsToday,
+      restockSpendToday: snapshot.tavern.restockSpendToday,
+      otherIncomeToday: snapshot.tavern.otherIncomeToday,
+      otherExpenseToday: snapshot.tavern.otherExpenseToday,
+      upkeep: snapshot.tavern.upkeep,
+      insolvencySinceDay: snapshot.tavern.insolvencySinceDay,
     },
-    menu: snapshot.menu.map((m) => ({ key: m.key, name: m.name, price: m.price, stock: m.stock })),
+    menu: snapshot.menu.map((m) => ({ ...m })),
+    economy: {
+      ...snapshot.economy,
+      activeShoves: snapshot.economy.activeShoves.map((shove) => ({ ...shove })),
+    },
   };
 }
 
@@ -82,6 +93,18 @@ export function mergeStateIntoSnapshot(
       reputation: state.tavern.reputation,
       revenueToday: state.tavern.revenueToday,
       drinksToday: state.tavern.drinksToday,
+      openingCash: state.tavern.openingCash,
+      costOfGoodsToday: state.tavern.costOfGoodsToday,
+      restockSpendToday: state.tavern.restockSpendToday,
+      otherIncomeToday: state.tavern.otherIncomeToday,
+      otherExpenseToday: state.tavern.otherExpenseToday,
+      upkeep: state.tavern.upkeep,
+      insolvencySinceDay: state.tavern.insolvencySinceDay,
+    },
+    menu: state.menu.map((item) => ({ ...item })),
+    economy: {
+      ...state.economy,
+      activeShoves: state.economy.activeShoves.map((shove) => ({ ...shove })),
     },
   };
 }

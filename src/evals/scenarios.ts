@@ -41,8 +41,32 @@ function fixtureState(): SimState {
     relationships: [
       { source: 2, target: 0, affinity: 10, romance: 0, note: 'still owes scrip from a card game' },
     ],
-    tavern: { cash: 240, reputation: 4, revenueToday: 20, drinksToday: 5 },
-    menu: [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }],
+    tavern: {
+      cash: 240,
+      reputation: 4,
+      revenueToday: 20,
+      drinksToday: 5,
+      openingCash: 0,
+      costOfGoodsToday: 0,
+      restockSpendToday: 0,
+      otherIncomeToday: 0,
+      otherExpenseToday: 0,
+      upkeep: 0,
+      insolvencySinceDay: null,
+    },
+    menu: [
+      {
+        key: 'swill',
+        name: 'cheap swill',
+        displayOrder: 0,
+        unitCost: 0,
+        referencePrice: 0,
+        price: 4,
+        stock: null,
+        pendingRestock: 0,
+      },
+    ],
+    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 

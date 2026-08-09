@@ -52,13 +52,38 @@ export interface TavernRow {
   reputation: number;
   revenueToday: number;
   drinksToday: number;
+  openingCash: number;
+  costOfGoodsToday: number;
+  restockSpendToday: number;
+  otherIncomeToday: number;
+  otherExpenseToday: number;
+  upkeep: number;
+  insolvencySinceDay: number | null;
 }
 
 export interface MenuItemRow {
   key: string;
   name: string;
+  displayOrder: number;
+  unitCost: number;
+  referencePrice: number;
   price: number;
   stock: number | null;
+  pendingRestock: number;
+}
+
+export interface EconomyShoveRow {
+  id: string;
+  index: 'wage' | 'supply_cost';
+  amount: number;
+  startDay: number;
+  decayDays: number;
+}
+
+export interface EconomyRow {
+  wageIndex: number;
+  supplyCostIndex: number;
+  activeShoves: EconomyShoveRow[];
 }
 
 export interface PlayerRow {
@@ -81,6 +106,7 @@ export interface GameSnapshot {
   relationships: RelationshipRow[];
   tavern: TavernRow;
   menu: MenuItemRow[];
+  economy: EconomyRow;
   player: PlayerRow;
 }
 
@@ -131,13 +157,30 @@ interface TavernDbRow {
   reputation: number;
   revenue_today: number;
   drinks_today: number;
+  opening_cash: number;
+  cost_of_goods_today: number;
+  restock_spend_today: number;
+  other_income_today: number;
+  other_expense_today: number;
+  upkeep: number;
+  insolvency_since_day: number | null;
 }
 
 interface MenuItemDbRow {
   item_key: string;
   name: string;
+  display_order: number;
+  unit_cost: number;
+  reference_price: number;
   price: number;
   stock: number | null;
+  pending_restock: number;
+}
+
+interface EconomyDbRow {
+  wage_index: number;
+  supply_cost_index: number;
+  active_shoves_json: string;
 }
 
 interface PlayerDbRow {
@@ -175,8 +218,28 @@ export function createGame(
     seed: number;
     colonists: ColonistInput[];
     player: { name: string; backstory: string };
-    tavern: { cash: number; reputation: number };
-    menu: { key: string; name: string; price: number; stock: number | null }[];
+    tavern: {
+      cash: number;
+      reputation: number;
+      openingCash?: number;
+      costOfGoodsToday?: number;
+      restockSpendToday?: number;
+      otherIncomeToday?: number;
+      otherExpenseToday?: number;
+      upkeep?: number;
+      insolvencySinceDay?: number | null;
+    };
+    menu: {
+      key: string;
+      name: string;
+      displayOrder?: number;
+      unitCost?: number;
+      referencePrice?: number;
+      price: number;
+      stock: number | null;
+      pendingRestock?: number;
+    }[];
+    economy?: EconomyRow;
   },
 ): number {
   const result = db
@@ -220,16 +283,53 @@ export function createGame(
   );
 
   db.prepare(
-    `INSERT INTO tavern (game_id, cash, reputation, revenue_today, drinks_today)
-     VALUES (?, ?, ?, 0, 0)`,
-  ).run(gameId, input.tavern.cash, input.tavern.reputation);
+    `INSERT INTO tavern
+       (game_id, cash, reputation, revenue_today, drinks_today, opening_cash,
+        cost_of_goods_today, restock_spend_today, other_income_today, other_expense_today,
+        upkeep, insolvency_since_day)
+     VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    gameId,
+    input.tavern.cash,
+    input.tavern.reputation,
+    input.tavern.openingCash ?? 0,
+    input.tavern.costOfGoodsToday ?? 0,
+    input.tavern.restockSpendToday ?? 0,
+    input.tavern.otherIncomeToday ?? 0,
+    input.tavern.otherExpenseToday ?? 0,
+    input.tavern.upkeep ?? 0,
+    input.tavern.insolvencySinceDay ?? null,
+  );
 
   const insertMenuItem = db.prepare(
-    'INSERT INTO menu_items (game_id, item_key, name, price, stock) VALUES (?, ?, ?, ?, ?)',
+    `INSERT INTO menu_items
+       (game_id, item_key, name, display_order, unit_cost, reference_price, price, stock,
+        pending_restock)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const item of input.menu) {
-    insertMenuItem.run(gameId, item.key, item.name, item.price, item.stock);
+    insertMenuItem.run(
+      gameId,
+      item.key,
+      item.name,
+      item.displayOrder ?? 0,
+      item.unitCost ?? 0,
+      item.referencePrice ?? 0,
+      item.price,
+      item.stock,
+      item.pendingRestock ?? 0,
+    );
   }
+
+  const economy = input.economy ?? {
+    wageIndex: 1,
+    supplyCostIndex: 1,
+    activeShoves: [],
+  };
+  db.prepare(
+    `INSERT INTO economy (game_id, wage_index, supply_cost_index, active_shoves_json)
+     VALUES (?, ?, ?, ?)`,
+  ).run(gameId, economy.wageIndex, economy.supplyCostIndex, JSON.stringify(economy.activeShoves));
 
   return gameId;
 }
@@ -257,15 +357,30 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     .all(gameId) as RelationshipDbRow[];
 
   const tavernRow = db
-    .prepare('SELECT cash, reputation, revenue_today, drinks_today FROM tavern WHERE game_id = ?')
+    .prepare(
+      `SELECT cash, reputation, revenue_today, drinks_today, opening_cash, cost_of_goods_today,
+              restock_spend_today, other_income_today, other_expense_today, upkeep,
+              insolvency_since_day
+       FROM tavern WHERE game_id = ?`,
+    )
     .get(gameId) as TavernDbRow | undefined;
   if (!tavernRow) throw new Error(`loadGame: no tavern row for game ${gameId}`);
 
   const menuRows = db
     .prepare(
-      'SELECT item_key, name, price, stock FROM menu_items WHERE game_id = ? ORDER BY item_key',
+      `SELECT item_key, name, display_order, unit_cost, reference_price, price, stock,
+              pending_restock
+       FROM menu_items WHERE game_id = ? ORDER BY display_order, item_key`,
     )
     .all(gameId) as MenuItemDbRow[];
+
+  const economyRow = db
+    .prepare(
+      `SELECT wage_index, supply_cost_index, active_shoves_json
+       FROM economy WHERE game_id = ?`,
+    )
+    .get(gameId) as EconomyDbRow | undefined;
+  if (!economyRow) throw new Error(`loadGame: no economy row for game ${gameId}`);
 
   const playerRow = db
     .prepare('SELECT name, backstory FROM player WHERE game_id = ?')
@@ -314,13 +429,29 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       reputation: tavernRow.reputation,
       revenueToday: tavernRow.revenue_today,
       drinksToday: tavernRow.drinks_today,
+      openingCash: tavernRow.opening_cash,
+      costOfGoodsToday: tavernRow.cost_of_goods_today,
+      restockSpendToday: tavernRow.restock_spend_today,
+      otherIncomeToday: tavernRow.other_income_today,
+      otherExpenseToday: tavernRow.other_expense_today,
+      upkeep: tavernRow.upkeep,
+      insolvencySinceDay: tavernRow.insolvency_since_day,
     },
     menu: menuRows.map((row) => ({
       key: row.item_key,
       name: row.name,
+      displayOrder: row.display_order,
+      unitCost: row.unit_cost,
+      referencePrice: row.reference_price,
       price: row.price,
       stock: row.stock,
+      pendingRestock: row.pending_restock,
     })),
+    economy: {
+      wageIndex: economyRow.wage_index,
+      supplyCostIndex: economyRow.supply_cost_index,
+      activeShoves: JSON.parse(economyRow.active_shoves_json) as EconomyShoveRow[],
+    },
     player: { name: playerRow.name, backstory: playerRow.backstory },
   };
 }
@@ -362,12 +493,54 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
   }
 
   db.prepare(
-    'UPDATE tavern SET cash = ?, reputation = ?, revenue_today = ?, drinks_today = ? WHERE game_id = ?',
+    `UPDATE tavern
+     SET cash = ?, reputation = ?, revenue_today = ?, drinks_today = ?, opening_cash = ?,
+         cost_of_goods_today = ?, restock_spend_today = ?, other_income_today = ?,
+         other_expense_today = ?, upkeep = ?, insolvency_since_day = ?
+     WHERE game_id = ?`,
   ).run(
     snapshot.tavern.cash,
     snapshot.tavern.reputation,
     snapshot.tavern.revenueToday,
     snapshot.tavern.drinksToday,
+    snapshot.tavern.openingCash,
+    snapshot.tavern.costOfGoodsToday,
+    snapshot.tavern.restockSpendToday,
+    snapshot.tavern.otherIncomeToday,
+    snapshot.tavern.otherExpenseToday,
+    snapshot.tavern.upkeep,
+    snapshot.tavern.insolvencySinceDay,
+    snapshot.id,
+  );
+
+  const updateMenuItem = db.prepare(
+    `UPDATE menu_items
+     SET name = ?, display_order = ?, unit_cost = ?, reference_price = ?, price = ?, stock = ?,
+         pending_restock = ?
+     WHERE game_id = ? AND item_key = ?`,
+  );
+  for (const item of snapshot.menu) {
+    updateMenuItem.run(
+      item.name,
+      item.displayOrder,
+      item.unitCost,
+      item.referencePrice,
+      item.price,
+      item.stock,
+      item.pendingRestock,
+      snapshot.id,
+      item.key,
+    );
+  }
+
+  db.prepare(
+    `UPDATE economy
+     SET wage_index = ?, supply_cost_index = ?, active_shoves_json = ?
+     WHERE game_id = ?`,
+  ).run(
+    snapshot.economy.wageIndex,
+    snapshot.economy.supplyCostIndex,
+    JSON.stringify(snapshot.economy.activeShoves),
     snapshot.id,
   );
 

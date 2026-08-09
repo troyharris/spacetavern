@@ -89,8 +89,32 @@ function freshState(): SimState {
     phase: 'evening',
     colonists: freshCast(),
     relationships: [],
-    tavern: { cash: 200, reputation: 0, revenueToday: 0, drinksToday: 0 },
-    menu: [{ key: 'swill', name: 'cheap swill', price: 4, stock: null }],
+    tavern: {
+      cash: 200,
+      reputation: 0,
+      revenueToday: 0,
+      drinksToday: 0,
+      openingCash: 0,
+      costOfGoodsToday: 0,
+      restockSpendToday: 0,
+      otherIncomeToday: 0,
+      otherExpenseToday: 0,
+      upkeep: 0,
+      insolvencySinceDay: null,
+    },
+    menu: [
+      {
+        key: 'swill',
+        name: 'cheap swill',
+        displayOrder: 0,
+        unitCost: 0,
+        referencePrice: 0,
+        price: 4,
+        stock: null,
+        pendingRestock: 0,
+      },
+    ],
+    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 
