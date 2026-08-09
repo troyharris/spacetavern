@@ -1,4 +1,4 @@
-// Slice tuning data (docs/02, docs/06) — orchestrator/content-level constants. Sim-internal
+// Authored gameplay data (docs/02, docs/06) — orchestrator/content-level constants. Sim-internal
 // formula constants live in src/sim/tuning.ts (sim/ may not import outside src/sim/, docs/11).
 
 // Canonical source for both: shared/constants.ts (ui/ needs them and may only import shared/).
@@ -6,9 +6,46 @@ export { PLAYER_INPUT_MAX_CHARS, TICKS_PER_EVENING } from '../shared/constants.j
 
 export const CURRENCY_NAME = 'scrip'; // resolved docs/OPEN_QUESTIONS 2026-07-19
 
-export const DRINK_ITEM_KEY = 'swill';
-export const DRINK_ITEM_NAME = 'cheap swill';
-export const DRINK_PRICE = 4; // scrip; slice: one drink type, fixed price, infinite stock (docs/06)
-
 export const STARTING_TAVERN_CASH = 200; // scrip
 export const STARTING_TAVERN_REPUTATION = 0;
+export const DAILY_UPKEEP = 18; // scrip, charged at each close (docs/06)
+
+export interface MenuItemTuning {
+  key: string;
+  name: string;
+  displayOrder: number;
+  unitCost: number;
+  referencePrice: number;
+  startingPrice: number;
+  startingStock: number;
+}
+
+export const MENU_ITEMS: readonly MenuItemTuning[] = [
+  {
+    key: 'swill',
+    name: 'cheap swill',
+    displayOrder: 0,
+    unitCost: 2,
+    referencePrice: 4,
+    startingPrice: 4,
+    startingStock: 24,
+  },
+  {
+    key: 'lager',
+    name: 'standard lager',
+    displayOrder: 1,
+    unitCost: 3,
+    referencePrice: 6,
+    startingPrice: 6,
+    startingStock: 16,
+  },
+  {
+    key: 'imported_spirit',
+    name: 'imported spirit',
+    displayOrder: 2,
+    unitCost: 6,
+    referencePrice: 10,
+    startingPrice: 10,
+    startingStock: 8,
+  },
+];

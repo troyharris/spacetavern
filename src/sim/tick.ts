@@ -1,9 +1,24 @@
 import type { Rng } from './rng.js';
-import type { SimAction, SimColonist, SimJournalEntry, SimState, TickResult } from './types.js';
+import type {
+  SimAction,
+  SimColonist,
+  SimJournalEntry,
+  SimMenuItem,
+  SimState,
+  TickResult,
+} from './types.js';
 import {
   ARRIVAL_MAX_P,
   ARRIVAL_MIN_P,
   ARRIVAL_MOOD_DIVISOR,
+  ARRIVAL_PRICE_BASE,
+  ARRIVAL_PRICE_MAX,
+  ARRIVAL_PRICE_MIN,
+  ARRIVAL_PRICE_RATIO_TERM,
+  ARRIVAL_REPUTATION_DIVISOR,
+  ARRIVAL_REPUTATION_MAX,
+  ARRIVAL_REPUTATION_MIN,
+  ARRIVAL_UNAFFORDABLE_MULTIPLIER,
   EARLY_LEAVE_CHANCE_BROKE,
   EARLY_LEAVE_CHANCE_LOW_MOOD,
   LOW_MOOD_THRESHOLD,
@@ -15,11 +30,26 @@ import {
   MOOD_JITTER_RANGE,
   MOOD_MAX,
   MOOD_MIN,
+  MENU_BASE_WEIGHTS,
+  MENU_JOB_WEIGHT_BONUS,
+  PURCHASE_AFFORDABILITY_DIVISOR,
+  PURCHASE_AFFORDABILITY_MAX,
+  PURCHASE_AFFORDABILITY_MIN,
+  PURCHASE_BASE_MAX_P,
   PURCHASE_BASE_P,
   PURCHASE_INTOX_TERM,
   PURCHASE_MAX_P,
+  PURCHASE_MELANCHOLY_LOW_MOOD_TERM,
+  PURCHASE_MIN_P,
   PURCHASE_MOOD_BONUS,
   PURCHASE_MOOD_DIVISOR,
+  PURCHASE_PRICE_BASE,
+  PURCHASE_PRICE_MAX,
+  PURCHASE_PRICE_MIN,
+  PURCHASE_PRICE_RATIO_TERM,
+  PURCHASE_TRAIT_TERMS,
+  REPUTATION_MAX,
+  REPUTATION_MIN,
   STAY_MAX_TICKS,
   STAY_MIN_TICKS,
 } from './tuning.js';
@@ -28,14 +58,117 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// Per-tick pipeline (docs/03), slice scope: departures, arrivals, purchases (one drink type,
-// fixed price, infinite stock), bounded mood drift. Beat eligibility (step 5) is orchestrator/
-// narrator territory starting Chunk 5 — the sim exposes only presence/mood for the brief.
+function referenceRatio(item: SimMenuItem): number {
+  // Released Phase 2 worlds always have a positive reference price. Treat a legacy/test-only zero
+  // as reference-priced so old self-contained fixtures remain readable rather than dividing by 0.
+  return item.referencePrice > 0 ? item.price / item.referencePrice : 1;
+}
+
+export function arrivalProbability(
+  colonist: SimColonist,
+  menu: readonly SimMenuItem[],
+  reputation: number,
+): number {
+  const existingBase = clamp(
+    (colonist.sociability / 100) * (1 + colonist.mood / ARRIVAL_MOOD_DIVISOR),
+    ARRIVAL_MIN_P,
+    ARRIVAL_MAX_P,
+  );
+  const menuRatio =
+    menu.length === 0 ? 1 : menu.reduce((sum, item) => sum + referenceRatio(item), 0) / menu.length;
+  const priceVisit = clamp(
+    ARRIVAL_PRICE_BASE - ARRIVAL_PRICE_RATIO_TERM * menuRatio,
+    ARRIVAL_PRICE_MIN,
+    ARRIVAL_PRICE_MAX,
+  );
+  const reputationVisit = clamp(
+    1 + reputation / ARRIVAL_REPUTATION_DIVISOR,
+    ARRIVAL_REPUTATION_MIN,
+    ARRIVAL_REPUTATION_MAX,
+  );
+  const canAffordAny = menu.some((item) => colonist.cash >= item.price);
+  const cashVisit = canAffordAny ? 1 : ARRIVAL_UNAFFORDABLE_MULTIPLIER;
+  return clamp(
+    existingBase * priceVisit * reputationVisit * cashVisit,
+    ARRIVAL_MIN_P,
+    ARRIVAL_MAX_P,
+  );
+}
+
+export function orderProbability(colonist: SimColonist, item: SimMenuItem): number {
+  if (colonist.cash < item.price) return 0;
+  const traitTerm = colonist.traits.reduce(
+    (sum, trait) => sum + (PURCHASE_TRAIT_TERMS[trait] ?? 0),
+    colonist.traits.includes('melancholy') && colonist.mood < 0
+      ? PURCHASE_MELANCHOLY_LOW_MOOD_TERM
+      : 0,
+  );
+  const baseThirst = clamp(
+    PURCHASE_BASE_P +
+      colonist.mood / PURCHASE_MOOD_DIVISOR +
+      colonist.intoxication * PURCHASE_INTOX_TERM +
+      traitTerm,
+    PURCHASE_MIN_P,
+    PURCHASE_BASE_MAX_P,
+  );
+  const priceResponse = clamp(
+    PURCHASE_PRICE_BASE - PURCHASE_PRICE_RATIO_TERM * referenceRatio(item),
+    PURCHASE_PRICE_MIN,
+    PURCHASE_PRICE_MAX,
+  );
+  const affordability = clamp(
+    colonist.cash / (PURCHASE_AFFORDABILITY_DIVISOR * item.price),
+    PURCHASE_AFFORDABILITY_MIN,
+    PURCHASE_AFFORDABILITY_MAX,
+  );
+  return clamp(baseThirst * priceResponse * affordability, 0, PURCHASE_MAX_P);
+}
+
+export function menuItemWeight(colonist: SimColonist, item: SimMenuItem): number {
+  if (colonist.cash < item.price) return 0;
+  let weight = MENU_BASE_WEIGHTS[item.displayOrder] ?? 0;
+  const job = colonist.job.toLowerCase();
+  if ((job === 'hauler' || job === 'welder') && item.displayOrder === 0) {
+    weight += MENU_JOB_WEIGHT_BONUS;
+  } else if ((job === 'admin' || job === 'med-tech') && item.displayOrder === 2) {
+    weight += MENU_JOB_WEIGHT_BONUS;
+  } else if (job === 'botanist' && item.displayOrder === 1) {
+    weight += MENU_JOB_WEIGHT_BONUS;
+  }
+  return weight;
+}
+
+export function chooseMenuItem(
+  colonist: SimColonist,
+  menu: readonly SimMenuItem[],
+  roll: number,
+): SimMenuItem | undefined {
+  const ordered = [...menu].sort(
+    (a, b) => a.displayOrder - b.displayOrder || a.key.localeCompare(b.key),
+  );
+  const weighted = ordered.map((item) => ({ item, weight: menuItemWeight(colonist, item) }));
+  const total = weighted.reduce((sum, candidate) => sum + candidate.weight, 0);
+  if (total <= 0) return undefined;
+  const target = clamp(roll, 0, 1 - Number.EPSILON) * total;
+  let accumulated = 0;
+  for (const candidate of weighted) {
+    accumulated += candidate.weight;
+    if (target < accumulated) return candidate.item;
+  }
+  return weighted.at(-1)?.item;
+}
+
+export function effectiveUnitCost(item: SimMenuItem, supplyCostIndex: number): number {
+  return Math.max(1, Math.round(item.unitCost * supplyCostIndex));
+}
+
+// Per-tick pipeline (docs/03): departures, price-sensitive arrivals, finite-stock purchases,
+// bounded mood drift. Beat eligibility remains orchestrator/narrator territory.
 export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResult {
   const nextTick = state.tick + 1;
   const colonists: SimColonist[] = state.colonists.map((c) => ({ ...c }));
   const tavern = { ...state.tavern };
-  const drinkItem = state.menu[0];
+  const menu = state.menu.map((item) => ({ ...item }));
 
   // 1. Departures — natural stay-duration expiry, then an early-leave roll for present
   // colonists who are broke or miserable (docs/03: "broke, upset, shift starting" may leave).
@@ -56,7 +189,7 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
       continue;
     }
 
-    const broke = drinkItem !== undefined && colonist.cash < drinkItem.price;
+    const broke = menu.length > 0 && !menu.some((item) => colonist.cash >= item.price);
     const lowMood = colonist.mood < LOW_MOOD_THRESHOLD;
     if (broke || lowMood) {
       const leaveChance = broke ? EARLY_LEAVE_CHANCE_BROKE : EARLY_LEAVE_CHANCE_LOW_MOOD;
@@ -74,15 +207,11 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
     }
   }
 
-  // 2. Arrivals — sociability weighted by mood (docs/03: "mood can drive drinking or isolation").
+  // 2. Arrivals — the Phase 1 sociability/mood base multiplied by the three legible economy paths.
   const arrivalEntries: SimJournalEntry[] = [];
   for (const colonist of colonists) {
     if (colonist.present || departedThisTick.has(colonist.id)) continue;
-    const p = clamp(
-      (colonist.sociability / 100) * (1 + colonist.mood / ARRIVAL_MOOD_DIVISOR),
-      ARRIVAL_MIN_P,
-      ARRIVAL_MAX_P,
-    );
+    const p = arrivalProbability(colonist, menu, tavern.reputation);
     const arrivalRoll = rng.next('arrivals');
     if (arrivalRoll < p) {
       const stayRoll = rng.next('arrivals');
@@ -99,36 +228,47 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
     }
   }
 
-  // 3. Purchases — one drink type, fixed price, infinite stock at slice (docs/06 slice tier).
+  // 3. Purchases — for each present colonist, the purchases stream always draws item choice
+  // first and order attempt second. Even a single affordable line consumes the choice draw; no
+  // affordable line consumes neither. This draw order is part of deterministic replay.
   const purchaseEntries: SimJournalEntry[] = [];
-  if (drinkItem) {
-    for (const colonist of colonists) {
-      if (!colonist.present) continue;
-      if (colonist.cash < drinkItem.price) continue;
-      const p = clamp(
-        PURCHASE_BASE_P +
-          colonist.mood / PURCHASE_MOOD_DIVISOR +
-          colonist.intoxication * PURCHASE_INTOX_TERM,
-        0,
-        PURCHASE_MAX_P,
-      );
-      const purchaseRoll = rng.next('purchases');
-      if (purchaseRoll < p) {
-        colonist.cash -= drinkItem.price;
-        tavern.cash += drinkItem.price;
-        tavern.revenueToday += drinkItem.price;
-        tavern.drinksToday += 1;
-        colonist.intoxication = Math.min(MAX_INTOXICATION, colonist.intoxication + 1);
-        colonist.mood = clamp(colonist.mood + PURCHASE_MOOD_BONUS, MOOD_MIN, MOOD_MAX);
-        purchaseEntries.push({
-          type: 'drink_ordered',
-          colonistId: colonist.id,
-          name: colonist.name,
-          item: drinkItem.key,
-          price: drinkItem.price,
-        });
-      }
+  for (const colonist of colonists) {
+    if (!colonist.present) continue;
+    if (!menu.some((item) => colonist.cash >= item.price)) continue;
+    const item = chooseMenuItem(colonist, menu, rng.next('purchases'));
+    if (!item) continue;
+    if (rng.next('purchases') >= orderProbability(colonist, item)) continue;
+
+    if (item.stock === 0) {
+      tavern.reputation = clamp(tavern.reputation - 1, REPUTATION_MIN, REPUTATION_MAX);
+      purchaseEntries.push({
+        type: 'stock_out',
+        colonistId: colonist.id,
+        name: colonist.name,
+        item: item.key,
+        itemName: item.name,
+      });
+      continue;
     }
+
+    const unitCost = effectiveUnitCost(item, state.economy.supplyCostIndex);
+    if (item.stock !== null) item.stock -= 1;
+    colonist.cash -= item.price;
+    tavern.cash += item.price;
+    tavern.revenueToday += item.price;
+    tavern.drinksToday += 1;
+    tavern.costOfGoodsToday += unitCost;
+    colonist.intoxication = Math.min(MAX_INTOXICATION, colonist.intoxication + 1);
+    colonist.mood = clamp(colonist.mood + PURCHASE_MOOD_BONUS, MOOD_MIN, MOOD_MAX);
+    purchaseEntries.push({
+      type: 'drink_ordered',
+      colonistId: colonist.id,
+      name: colonist.name,
+      item: item.key,
+      itemName: item.name,
+      price: item.price,
+      unitCost,
+    });
   }
 
   // 4. State drift — bounded mood jitter; company warms, solitude cools; absence drifts to
@@ -159,7 +299,7 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
   };
 
   return {
-    state: { ...state, tick: nextTick, phase: 'evening', colonists, tavern },
+    state: { ...state, tick: nextTick, phase: 'evening', colonists, tavern, menu },
     entries: [tickAdvancedEntry, ...departureEntries, ...arrivalEntries, ...purchaseEntries],
   };
 }

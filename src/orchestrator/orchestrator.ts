@@ -3,9 +3,8 @@ import type Database from 'better-sqlite3';
 import type { AiClient } from '../ai/client.js';
 import { DEFAULT_SEED, STARTER_CAST, type ColonistSeed } from '../content/starter-cast.js';
 import {
-  DRINK_ITEM_KEY,
-  DRINK_ITEM_NAME,
-  DRINK_PRICE,
+  DAILY_UPKEEP,
+  MENU_ITEMS,
   STARTING_TAVERN_CASH,
   STARTING_TAVERN_REPUTATION,
   TICKS_PER_EVENING,
@@ -94,8 +93,18 @@ export function createNewGame(
         cash: STARTING_TAVERN_CASH,
         reputation: STARTING_TAVERN_REPUTATION,
         openingCash: STARTING_TAVERN_CASH,
+        upkeep: DAILY_UPKEEP,
       },
-      menu: [{ key: DRINK_ITEM_KEY, name: DRINK_ITEM_NAME, price: DRINK_PRICE, stock: null }],
+      menu: MENU_ITEMS.map((item) => ({
+        key: item.key,
+        name: item.name,
+        displayOrder: item.displayOrder,
+        unitCost: item.unitCost,
+        referencePrice: item.referencePrice,
+        price: item.startingPrice,
+        stock: item.startingStock,
+        pendingRestock: 0,
+      })),
     });
     const createdPayload: JournalPayload = {
       type: 'game_created',

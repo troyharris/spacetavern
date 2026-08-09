@@ -132,7 +132,9 @@ export function buildBeatBrief(params: {
     .filter((c): c is SimColonist => c !== undefined);
   const menuFacts = state.menu.map(
     (item) =>
-      `The current price of ${item.name} is exactly ${item.price} ${CURRENCY_NAME} per pour.`,
+      `${item.name} (${item.key}) costs exactly ${item.price} ${CURRENCY_NAME} per pour and has ${
+        item.stock === null ? 'unlimited' : `exactly ${item.stock} units`
+      } in stock.`,
   );
 
   return {

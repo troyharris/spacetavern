@@ -25,7 +25,9 @@ exports[`narrateBeat — prompt assembly (golden; review diffs before re-blessin
 "Situation: A regular who has been nursing one drink for an hour finally sets the glass down and looks at the keeper like they have decided to say something they have been holding back all night. It is not a big confession — a worry, a regret, something small and true — but it costs them something to say it. Write the moment they work up to saying it, and let the beat pause there, addressed to the keeper, awaiting their response.
 
 Sim facts:
-- The current price of cheap swill is exactly 4 scrip per pour.
+- cheap swill (swill) costs exactly 4 scrip per pour and has exactly 24 units in stock.
+- standard lager (lager) costs exactly 6 scrip per pour and has exactly 16 units in stock.
+- imported spirit (imported_spirit) costs exactly 10 scrip per pour and has exactly 8 units in stock.
 - Okafor is in a good mood, sober, comfortable on cash.
 
 Room occupants and valid witness IDs:

@@ -48,7 +48,7 @@ function fixtureState(): SimState {
       restockSpendToday: 0,
       otherIncomeToday: 0,
       otherExpenseToday: 0,
-      upkeep: 0,
+      upkeep: 18,
       insolvencySinceDay: null,
     },
     menu: [
@@ -56,10 +56,30 @@ function fixtureState(): SimState {
         key: 'swill',
         name: 'cheap swill',
         displayOrder: 0,
-        unitCost: 0,
-        referencePrice: 0,
+        unitCost: 2,
+        referencePrice: 4,
         price: 4,
-        stock: null,
+        stock: 24,
+        pendingRestock: 0,
+      },
+      {
+        key: 'lager',
+        name: 'standard lager',
+        displayOrder: 1,
+        unitCost: 3,
+        referencePrice: 6,
+        price: 6,
+        stock: 16,
+        pendingRestock: 0,
+      },
+      {
+        key: 'imported_spirit',
+        name: 'imported spirit',
+        displayOrder: 2,
+        unitCost: 6,
+        referencePrice: 10,
+        price: 10,
+        stock: 8,
         pendingRestock: 0,
       },
     ],
@@ -98,7 +118,12 @@ describe('narrateBeat — prompt assembly (golden; review diffs before re-blessi
 
     const result = await narrateBeat(client, brief, [1], [1, 2]);
     expect(result.outcome).toBe('ok');
-    expect(capturedUser).toContain('The current price of cheap swill is exactly 4 scrip per pour.');
+    expect(capturedUser).toContain(
+      'cheap swill (swill) costs exactly 4 scrip per pour and has exactly 24 units in stock.',
+    );
+    expect(capturedUser).toContain(
+      'imported spirit (imported_spirit) costs exactly 10 scrip per pour and has exactly 8 units in stock.',
+    );
     expect(capturedSystem).toMatchSnapshot();
     expect(capturedUser).toMatchSnapshot();
   });

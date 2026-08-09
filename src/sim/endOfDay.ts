@@ -5,9 +5,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// End-of-day pipeline (docs/03). Step 2 activates the generic ledger/upkeep path while upkeep
-// remains zero for Phase 1-compatible worlds. Paydays, solvency, and index decay land in their
-// later Phase 2 steps. Purely deterministic; no RNG draws today.
+// End-of-day pipeline (docs/03). The generic ledger/upkeep path is active; paydays, solvency, and
+// index decay land in their later Phase 2 steps. Purely deterministic; no RNG draws today.
 export function runEndOfDay(state: SimState): EndOfDayResult {
   const colonists = state.colonists.map((c) => ({ ...c }));
   const departureEntries: SimJournalEntry[] = [];

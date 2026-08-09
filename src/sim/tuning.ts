@@ -10,15 +10,45 @@ export const ARRIVAL_MOOD_DIVISOR = 400; // docs/03: mood can push arrival proba
 export const ARRIVAL_MIN_P = 0.02;
 export const ARRIVAL_MAX_P = 0.95;
 
+export const ARRIVAL_PRICE_BASE = 1.4;
+export const ARRIVAL_PRICE_RATIO_TERM = 0.4;
+export const ARRIVAL_PRICE_MIN = 0.4;
+export const ARRIVAL_PRICE_MAX = 1.2;
+export const ARRIVAL_REPUTATION_DIVISOR = 200;
+export const ARRIVAL_REPUTATION_MIN = 0.5;
+export const ARRIVAL_REPUTATION_MAX = 1.5;
+export const ARRIVAL_UNAFFORDABLE_MULTIPLIER = 0.35;
+
 export const EARLY_LEAVE_CHANCE_BROKE = 0.2;
 export const EARLY_LEAVE_CHANCE_LOW_MOOD = 0.15;
 export const LOW_MOOD_THRESHOLD = -50;
 
-export const PURCHASE_BASE_P = 0.35;
+export const PURCHASE_BASE_P = 0.34;
 export const PURCHASE_MOOD_DIVISOR = 500;
-export const PURCHASE_INTOX_TERM = 0.05;
-export const PURCHASE_MAX_P = 0.8;
+export const PURCHASE_INTOX_TERM = 0.04;
+export const PURCHASE_MIN_P = 0.08;
+export const PURCHASE_BASE_MAX_P = 0.75;
+export const PURCHASE_MAX_P = 0.9;
+export const PURCHASE_PRICE_BASE = 1.8;
+export const PURCHASE_PRICE_RATIO_TERM = 0.8;
+export const PURCHASE_PRICE_MIN = 0.15;
+export const PURCHASE_PRICE_MAX = 1.4;
+export const PURCHASE_AFFORDABILITY_DIVISOR = 4;
+export const PURCHASE_AFFORDABILITY_MIN = 0.25;
+export const PURCHASE_AFFORDABILITY_MAX = 1;
 export const PURCHASE_MOOD_BONUS = 3;
+
+export const PURCHASE_TRAIT_TERMS: Readonly<Record<string, number>> = {
+  gregarious: 0.08,
+  generous: 0.03,
+  hot_headed: 0.04,
+  private: -0.07,
+  stoic: -0.03,
+};
+export const PURCHASE_MELANCHOLY_LOW_MOOD_TERM = 0.05;
+
+export const MENU_BASE_WEIGHTS = [3, 2, 1] as const;
+export const MENU_JOB_WEIGHT_BONUS = 2;
 
 export const MAX_INTOXICATION = 5;
 

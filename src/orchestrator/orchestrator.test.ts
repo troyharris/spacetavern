@@ -39,6 +39,16 @@ describe('ensureGame', () => {
     const journal = listJournal(db, gameId);
     expect(journal).toHaveLength(1);
     expect(journal[0]?.type).toBe('game_created');
+    expect(loadGame(db, gameId)).toEqual(
+      expect.objectContaining({
+        tavern: expect.objectContaining({ openingCash: 200, upkeep: 18 }),
+        menu: [
+          expect.objectContaining({ key: 'swill', price: 4, stock: 24 }),
+          expect.objectContaining({ key: 'lager', price: 6, stock: 16 }),
+          expect.objectContaining({ key: 'imported_spirit', price: 10, stock: 8 }),
+        ],
+      }),
+    );
   });
 
   it('is idempotent: a second call returns the same active game, no new rows', () => {
@@ -66,6 +76,9 @@ describe('advance', () => {
 
     const journal = listJournal(db, gameId);
     expect(journal).toHaveLength(1 + result.entries.length); // game_created + this tick's entries
+    const reloaded = loadGame(db, gameId)!;
+    expect(reloaded.menu).toEqual(result.state.menu);
+    expect(reloaded.tavern.costOfGoodsToday).toBe(result.state.tavern.costOfGoodsToday);
   });
 
   it('refuses with evening_over once the last tick is reached', async () => {
@@ -168,12 +181,12 @@ describe('closeDay / openDay', () => {
       openingCash: 200,
       salesRevenue: beforeClose.tavern.revenueToday,
       drinksSold: beforeClose.tavern.drinksToday,
-      costOfGoods: 0,
+      costOfGoods: beforeClose.tavern.costOfGoodsToday,
       restockSpend: 0,
-      upkeep: 0,
+      upkeep: 18,
       otherIncome: 0,
       otherExpense: 0,
-      closingCash: beforeClose.tavern.cash,
+      closingCash: beforeClose.tavern.cash - 18,
       wageIndex: 1,
       supplyCostIndex: 1,
       paydayTotal: 0,
@@ -184,7 +197,7 @@ describe('closeDay / openDay', () => {
 
     expect(loadGame(db, gameId)?.tavern).toEqual(
       expect.objectContaining({
-        openingCash: beforeClose.tavern.cash,
+        openingCash: beforeClose.tavern.cash - 18,
         revenueToday: 0,
         drinksToday: 0,
         costOfGoodsToday: 0,

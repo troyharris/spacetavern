@@ -33,6 +33,16 @@ export const drinkOrderedPayload = z.object({
   name: z.string(),
   item: z.string(),
   price: z.number(),
+  itemName: z.string().optional(),
+  unitCost: z.number().int().nonnegative().optional(),
+});
+
+export const stockOutPayload = z.object({
+  type: z.literal('stock_out'),
+  colonistId: z.number().int(),
+  name: z.string(),
+  item: z.string(),
+  itemName: z.string(),
 });
 
 export const dayCompletedPayload = z.object({
@@ -178,6 +188,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   colonistArrivedPayload,
   colonistDepartedPayload,
   drinkOrderedPayload,
+  stockOutPayload,
   dayCompletedPayload,
   upkeepPaidPayload,
   dayLedgerClosedPayload,
@@ -203,6 +214,7 @@ export type TickAdvancedPayload = z.infer<typeof tickAdvancedPayload>;
 export type ColonistArrivedPayload = z.infer<typeof colonistArrivedPayload>;
 export type ColonistDepartedPayload = z.infer<typeof colonistDepartedPayload>;
 export type DrinkOrderedPayload = z.infer<typeof drinkOrderedPayload>;
+export type StockOutPayload = z.infer<typeof stockOutPayload>;
 export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
 export type UpkeepPaidPayload = z.infer<typeof upkeepPaidPayload>;
 export type DayLedgerClosedPayload = z.infer<typeof dayLedgerClosedPayload>;

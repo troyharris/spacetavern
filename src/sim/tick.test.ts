@@ -3,14 +3,55 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runEndOfDay } from './endOfDay.js';
 import { createRng } from './rng.js';
-import { runTick } from './tick.js';
-import type { SimColonist, SimJournalEntry, SimState } from './types.js';
+import {
+  arrivalProbability,
+  chooseMenuItem,
+  menuItemWeight,
+  orderProbability,
+  runTick,
+} from './tick.js';
+import type { SimColonist, SimJournalEntry, SimMenuItem, SimState } from './types.js';
 import type { Rng } from './rng.js';
 
 // Self-contained fixture cast (sim/ may not import src/content/ — see docs/11 module
 // boundaries). Mirrors src/content/starter-cast.ts in shape and values by convention only.
 const GOLDEN_SEED = 1;
 const EVENING_TICKS = 8;
+
+function finiteMenu(): SimMenuItem[] {
+  return [
+    {
+      key: 'swill',
+      name: 'cheap swill',
+      displayOrder: 0,
+      unitCost: 2,
+      referencePrice: 4,
+      price: 4,
+      stock: 24,
+      pendingRestock: 0,
+    },
+    {
+      key: 'lager',
+      name: 'standard lager',
+      displayOrder: 1,
+      unitCost: 3,
+      referencePrice: 6,
+      price: 6,
+      stock: 16,
+      pendingRestock: 0,
+    },
+    {
+      key: 'imported_spirit',
+      name: 'imported spirit',
+      displayOrder: 2,
+      unitCost: 6,
+      referencePrice: 10,
+      price: 10,
+      stock: 8,
+      pendingRestock: 0,
+    },
+  ];
+}
 
 function freshCast(): SimColonist[] {
   return [
@@ -99,21 +140,10 @@ function freshState(): SimState {
       restockSpendToday: 0,
       otherIncomeToday: 0,
       otherExpenseToday: 0,
-      upkeep: 0,
+      upkeep: 18,
       insolvencySinceDay: null,
     },
-    menu: [
-      {
-        key: 'swill',
-        name: 'cheap swill',
-        displayOrder: 0,
-        unitCost: 0,
-        referencePrice: 0,
-        price: 4,
-        stock: null,
-        pendingRestock: 0,
-      },
-    ],
+    menu: finiteMenu(),
     economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
@@ -358,5 +388,188 @@ describe('runTick — edge cases', () => {
     const result = runTick(state, { type: 'advance' }, rng);
     expect(result.entries.some((e) => e.type === 'drink_ordered')).toBe(false);
     expect(result.state.colonists[0]?.cash).toBe(0);
+  });
+});
+
+describe('Phase 2 demand formulas and choice', () => {
+  const colonist: SimColonist = {
+    id: 1,
+    name: 'Visitor',
+    sociability: 80,
+    present: true,
+    departsAfterTick: 8,
+    job: 'hauler',
+    traits: ['gregarious'],
+    mood: 0,
+    cash: 40,
+    intoxication: 0,
+    bioFacts: [],
+  };
+
+  it('matches the accepted arrival formula and its affordability floor', () => {
+    expect(arrivalProbability(colonist, finiteMenu(), 0)).toBeCloseTo(0.8);
+    expect(arrivalProbability({ ...colonist, cash: 0 }, finiteMenu(), 0)).toBeCloseTo(0.28);
+    expect(arrivalProbability({ ...colonist, sociability: 0 }, finiteMenu(), -100)).toBe(0.02);
+  });
+
+  it('matches order formula table and boundary cases', () => {
+    const swill = finiteMenu()[0]!;
+    expect(orderProbability(colonist, swill)).toBeCloseTo(0.42);
+    expect(orderProbability({ ...colonist, cash: 3 }, swill)).toBe(0);
+    expect(
+      orderProbability(
+        { ...colonist, mood: 100, intoxication: 5, traits: ['gregarious', 'generous'] },
+        { ...swill, price: 1 },
+      ),
+    ).toBe(0.9);
+    expect(
+      orderProbability(
+        { ...colonist, mood: -100, traits: ['private', 'stoic', 'melancholy'], cash: 100 },
+        { ...swill, price: 99 },
+      ),
+    ).toBeCloseTo(0.003409, 5);
+  });
+
+  it('applies display-order base weights, job modifiers, and cash eligibility', () => {
+    const menu = finiteMenu();
+    expect(menu.map((item) => menuItemWeight(colonist, item))).toEqual([5, 2, 1]);
+    expect(menu.map((item) => menuItemWeight({ ...colonist, job: 'admin' }, item))).toEqual([
+      3, 2, 3,
+    ]);
+    expect(menu.map((item) => menuItemWeight({ ...colonist, job: 'botanist' }, item))).toEqual([
+      3, 4, 1,
+    ]);
+    expect(
+      menu.map((item) => menuItemWeight({ ...colonist, cash: 5, job: 'admin' }, item)),
+    ).toEqual([3, 0, 0]);
+    expect(chooseMenuItem(colonist, menu, 0)?.key).toBe('swill');
+    expect(chooseMenuItem(colonist, menu, 0.7)?.key).toBe('lager');
+    expect(chooseMenuItem(colonist, menu, 0.99)?.key).toBe('imported_spirit');
+  });
+
+  it('produces fewer arrivals and orders at higher price bands over fixed seeds', () => {
+    function activity(multiplier: number): { arrivals: number; orders: number } {
+      let arrivals = 0;
+      let orders = 0;
+      for (let seed = 1; seed <= 2_000; seed++) {
+        const state = {
+          ...freshState(),
+          colonists: [{ ...colonist, present: false, departsAfterTick: null, cash: 100 }],
+          menu: finiteMenu().map((item) => ({
+            ...item,
+            price: Math.round(item.referencePrice * multiplier),
+            stock: 10_000,
+          })),
+        };
+        const result = runTick(state, { type: 'advance' }, createRng(seed));
+        if (result.entries.some((entry) => entry.type === 'colonist_arrived')) arrivals++;
+        if (result.entries.some((entry) => entry.type === 'drink_ordered')) orders++;
+      }
+      return { arrivals, orders };
+    }
+
+    const cheap = activity(0.75);
+    const reference = activity(1);
+    const expensive = activity(1.5);
+    expect(cheap.arrivals).toBeGreaterThan(reference.arrivals);
+    expect(reference.arrivals).toBeGreaterThan(expensive.arrivals);
+    expect(cheap.orders).toBeGreaterThan(reference.orders);
+    expect(reference.orders).toBeGreaterThan(expensive.orders);
+  });
+});
+
+describe('Phase 2 finite stock and accounting', () => {
+  function purchaseRng(choiceRoll = 0, orderRoll = 0): Rng {
+    let purchases = 0;
+    return {
+      next(stream) {
+        if (stream === 'purchases') {
+          purchases++;
+          return purchases % 2 === 1 ? choiceRoll : orderRoll;
+        }
+        if (stream === 'mood') return 0.5;
+        return 1;
+      },
+      positions: () => ({ purchases }),
+    };
+  }
+
+  function buyerState(stock: number): SimState {
+    return {
+      ...freshState(),
+      colonists: [
+        {
+          id: 1,
+          name: 'Buyer',
+          sociability: 50,
+          present: true,
+          departsAfterTick: 8,
+          job: 'hauler',
+          traits: ['gregarious'],
+          mood: 0,
+          cash: 20,
+          intoxication: 0,
+          bioFacts: [],
+        },
+      ],
+      menu: finiteMenu().map((item, index) => ({ ...item, stock: index === 0 ? stock : 0 })),
+    };
+  }
+
+  it('transfers the posted price, consumes one stock, and records replacement COGS', () => {
+    const state = buyerState(2);
+    const beforeTotal = state.tavern.cash + state.colonists[0]!.cash;
+    const result = runTick(state, { type: 'advance' }, purchaseRng());
+    expect(result.state.menu[0]?.stock).toBe(1);
+    expect(result.state.colonists[0]?.cash).toBe(16);
+    expect(result.state.tavern.cash).toBe(204);
+    expect(result.state.tavern.revenueToday).toBe(4);
+    expect(result.state.tavern.drinksToday).toBe(1);
+    expect(result.state.tavern.costOfGoodsToday).toBe(2);
+    expect(result.state.tavern.cash + result.state.colonists[0]!.cash).toBe(beforeTotal);
+    expect(result.entries).toContainEqual({
+      type: 'drink_ordered',
+      colonistId: 1,
+      name: 'Buyer',
+      item: 'swill',
+      itemName: 'cheap swill',
+      price: 4,
+      unitCost: 2,
+    });
+    expect(result.entries.find((entry) => entry.type === 'tick_advanced')).toEqual(
+      expect.objectContaining({ rngPositions: expect.objectContaining({ purchases: 2 }) }),
+    );
+  });
+
+  it('makes a failed empty-stock attempt visible without cash, intoxication, or COGS changes', () => {
+    const state = buyerState(0);
+    const result = runTick(state, { type: 'advance' }, purchaseRng());
+    expect(result.state.menu[0]?.stock).toBe(0);
+    expect(result.state.colonists[0]?.cash).toBe(20);
+    expect(result.state.colonists[0]?.intoxication).toBe(0);
+    expect(result.state.tavern).toEqual(
+      expect.objectContaining({
+        cash: 200,
+        reputation: -1,
+        revenueToday: 0,
+        drinksToday: 0,
+        costOfGoodsToday: 0,
+      }),
+    );
+    expect(result.entries).toContainEqual({
+      type: 'stock_out',
+      colonistId: 1,
+      name: 'Buyer',
+      item: 'swill',
+      itemName: 'cheap swill',
+    });
+  });
+
+  it('never drives stock negative across repeated failed attempts', () => {
+    let state = buyerState(0);
+    for (let tick = 0; tick < 5; tick++) {
+      state = runTick(state, { type: 'advance' }, purchaseRng()).state;
+      expect(state.menu.every((item) => item.stock === null || item.stock >= 0)).toBe(true);
+    }
   });
 });

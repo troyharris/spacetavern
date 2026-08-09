@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Step 0 complete and Phase 2 implementation may begin
+Status: Accepted 2026-08-08; Steps 0–3 complete and Step 4 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -323,6 +323,8 @@ no duplicate ledger or summary. Update the sim golden only after reviewing and e
 one pending/completed summary; restart cannot duplicate either.
 
 ### Step 3 — Activate the three-drink finite menu and demand with migration 009
+
+**Status: Complete — 2026-08-08.**
 
 **Owns:** `src/store/migrations/009-finite-menu.ts`, `src/content/tuning.ts`, `src/sim/tuning.ts`,
 `src/sim/types.ts`, `src/sim/tick.ts`, state mapping/repository code, journal schemas/templates,

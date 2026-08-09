@@ -30,6 +30,7 @@ import { migration004ColonistProfile } from './migrations/004-colonist-profile.j
 import { migration005PendingDaySummaries } from './migrations/005-pending-day-summaries.js';
 import { migration006AiLogAttempts } from './migrations/006-ai-log-attempts.js';
 import { migration007EconomyFoundation } from './migrations/007-economy-foundation.js';
+import { migration008DailyLedgers } from './migrations/008-daily-ledgers.js';
 
 const BASE_PLAYER = { name: 'Keeper', backstory: '' };
 const BASE_TAVERN = { cash: 200, reputation: 0 };
@@ -80,6 +81,20 @@ function migrateThroughEconomyFoundation(db: ReturnType<typeof openDb>): void {
   apply();
 }
 
+function migrateThroughDailyLedgers(db: ReturnType<typeof openDb>): void {
+  migrateThroughEconomyFoundation(db);
+  const apply = db.transaction(() => {
+    migration008DailyLedgers.up(db);
+    db.prepare('UPDATE games SET schema_version = ?').run(migration008DailyLedgers.version);
+    db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+      migration008DailyLedgers.version,
+      migration008DailyLedgers.name,
+      '2026-08-08T00:00:00.000Z',
+    );
+  });
+  apply();
+}
+
 function colonistInput(
   overrides: Partial<ColonistInput> & Pick<ColonistInput, 'id' | 'name' | 'sociability'>,
 ): ColonistInput {
@@ -114,6 +129,7 @@ describe('migrations', () => {
       { version: 6, name: 'ai-log-attempts' },
       { version: 7, name: 'economy-foundation' },
       { version: 8, name: 'daily-ledgers' },
+      { version: 9, name: 'finite-menu' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -144,12 +160,12 @@ describe('migrations', () => {
         reputation: 0,
         revenueToday: 0,
         drinksToday: 0,
-        openingCash: 0,
+        openingCash: 200,
         costOfGoodsToday: 0,
         restockSpendToday: 0,
         otherIncomeToday: 0,
         otherExpenseToday: 0,
-        upkeep: 0,
+        upkeep: 18,
         insolvencySinceDay: null,
       });
       expect(snapshot?.menu).toEqual([
@@ -157,10 +173,30 @@ describe('migrations', () => {
           key: 'swill',
           name: 'cheap swill',
           displayOrder: 0,
-          unitCost: 0,
-          referencePrice: 0,
+          unitCost: 2,
+          referencePrice: 4,
           price: 4,
-          stock: null,
+          stock: 24,
+          pendingRestock: 0,
+        },
+        {
+          key: 'lager',
+          name: 'standard lager',
+          displayOrder: 1,
+          unitCost: 3,
+          referencePrice: 6,
+          price: 6,
+          stock: 16,
+          pendingRestock: 0,
+        },
+        {
+          key: 'imported_spirit',
+          name: 'imported spirit',
+          displayOrder: 2,
+          unitCost: 6,
+          referencePrice: 10,
+          price: 10,
+          stock: 8,
           pendingRestock: 0,
         },
       ]);
@@ -206,8 +242,8 @@ describe('migrations', () => {
         { type: 'advance' },
         createRng(snapshot!.seed, snapshot!.rngPositions),
       );
-      expect(tickResult.state.menu[0]?.stock).toBeNull();
-      expect(tickResult.state.tavern.upkeep).toBe(0);
+      expect(tickResult.state.menu[0]?.stock).toBeLessThanOrEqual(24);
+      expect(tickResult.state.tavern.upkeep).toBe(18);
       expect(tickResult.state.economy).toEqual(snapshot?.economy);
     } finally {
       db.close();
@@ -259,6 +295,43 @@ describe('migrations', () => {
     ]);
   });
 
+  it('rolls migration 009 back atomically on a conflicting menu row', () => {
+    const db = openDb(':memory:');
+    migrateThroughDailyLedgers(db);
+    db.prepare(
+      `INSERT INTO games
+         (id, name, created_at, seed, status, day, tick, schema_version, rng_positions_json, phase)
+       VALUES (1, 'Conflict', '2026-08-08T00:00:00.000Z', 1, 'active', 1, 0, 8, '{}',
+               'evening')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tavern (game_id, cash, reputation, revenue_today, drinks_today)
+       VALUES (1, 210, 0, 10, 2)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO menu_items (game_id, item_key, name, price, stock)
+       VALUES (1, 'swill', 'cheap swill', 5, NULL),
+              (1, 'lager', 'conflicting lager', 99, 1)`,
+    ).run();
+    db.prepare('INSERT INTO economy (game_id) VALUES (1)').run();
+
+    expect(() => runMigrations(db)).toThrow(/UNIQUE constraint failed/);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 9').get()).toBeUndefined();
+    expect(
+      db
+        .prepare("SELECT unit_cost, stock FROM menu_items WHERE game_id = 1 AND item_key = 'swill'")
+        .get(),
+    ).toEqual({ unit_cost: 0, stock: null });
+    expect(db.prepare('SELECT upkeep FROM tavern WHERE game_id = 1').get()).toEqual({ upkeep: 0 });
+
+    db.prepare("DELETE FROM menu_items WHERE game_id = 1 AND item_key = 'lager'").run();
+    runMigrations(db);
+    runMigrations(db);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 9').all()).toEqual([
+      { version: 9 },
+    ]);
+  });
+
   it('migrates and round-trips a schema-6 null-stock game without touching durable history', () => {
     const db = openDb(':memory:');
     migrateThroughPhase1(db);
@@ -286,7 +359,7 @@ describe('migrations', () => {
     ).run();
     db.prepare(
       `INSERT INTO menu_items (game_id, item_key, name, price, stock)
-       VALUES (42, 'swill', 'cheap swill', 4, NULL)`,
+       VALUES (42, 'swill', 'cheap swill', 7, NULL)`,
     ).run();
     db.prepare(
       `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note)
@@ -313,20 +386,51 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(8);
+    expect(snapshot.schemaVersion).toBe(9);
     expect(snapshot.rngPositions).toEqual({ arrivals: 4, purchases: 5, mood: 6, beats: 2 });
-    expect(snapshot.menu[0]?.stock).toBeNull();
+    expect(snapshot.menu).toEqual([
+      {
+        key: 'swill',
+        name: 'cheap swill',
+        displayOrder: 0,
+        unitCost: 2,
+        referencePrice: 4,
+        price: 7,
+        stock: 24,
+        pendingRestock: 0,
+      },
+      {
+        key: 'lager',
+        name: 'standard lager',
+        displayOrder: 1,
+        unitCost: 3,
+        referencePrice: 6,
+        price: 6,
+        stock: 16,
+        pendingRestock: 0,
+      },
+      {
+        key: 'imported_spirit',
+        name: 'imported spirit',
+        displayOrder: 2,
+        unitCost: 6,
+        referencePrice: 10,
+        price: 10,
+        stock: 8,
+        pendingRestock: 0,
+      },
+    ]);
     expect(snapshot.tavern).toEqual({
       cash: 217,
       reputation: 3,
       revenueToday: 17,
       drinksToday: 4,
-      openingCash: 0,
+      openingCash: 200,
       costOfGoodsToday: 0,
       restockSpendToday: 0,
       otherIncomeToday: 0,
       otherExpenseToday: 0,
-      upkeep: 0,
+      upkeep: 18,
       insolvencySinceDay: null,
     });
     expect(snapshot.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
@@ -349,7 +453,7 @@ describe('migrations', () => {
     };
     snapshot.menu[0] = {
       ...snapshot.menu[0]!,
-      displayOrder: 2,
+      displayOrder: 0,
       unitCost: 6,
       referencePrice: 10,
       stock: null,

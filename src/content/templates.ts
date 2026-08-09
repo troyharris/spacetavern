@@ -18,18 +18,25 @@ function formatClock(tick: number): string {
 }
 
 const DRINK_ORDER_LINES: string[] = [
-  '{name} slides {price} {currency} across the bar for a glass of swill.',
-  '{name} counts out {price} {currency} and knocks back a swill.',
-  '{name} taps the counter twice — the usual — and pays {price} {currency}.',
-  '{name} orders without a word, drops {price} {currency}, drinks fast.',
-  '{name} hooks a stool with one boot and puts down {price} {currency} for a swill.',
-  '{name} trades {price} {currency} for a swill and takes it to the far end of the bar.',
-  '{name} palms over {price} {currency}; the swill is gone in three pulls.',
-  '{name} sets {price} {currency} on the wet counter and claims a swill.',
-  '{name} orders the cheap stuff and pushes {price} {currency} under the rail.',
-  '{name} fishes out {price} {currency} and nurses a swill beneath the bad lights.',
-  '{name} leaves {price} {currency} by the till and carries a swill back to the room.',
-  '{name} pays {price} {currency} for a swill, no tab and no conversation.',
+  '{name} slides {price} {currency} across the bar for {item}.',
+  '{name} counts out {price} {currency} and knocks back {item}.',
+  '{name} taps the counter twice for {item} and pays {price} {currency}.',
+  '{name} orders {item} without a word, drops {price} {currency}, drinks fast.',
+  '{name} hooks a stool with one boot and puts down {price} {currency} for {item}.',
+  '{name} trades {price} {currency} for {item} and takes it to the far end of the bar.',
+  '{name} palms over {price} {currency}; {item} is gone in three pulls.',
+  '{name} sets {price} {currency} on the wet counter and claims {item}.',
+  '{name} orders {item} and pushes {price} {currency} under the rail.',
+  '{name} fishes out {price} {currency} and nurses {item} beneath the bad lights.',
+  '{name} leaves {price} {currency} by the till and carries {item} back to the room.',
+  '{name} pays {price} {currency} for {item}, no tab and no conversation.',
+];
+
+const STOCK_OUT_LINES: string[] = [
+  '{name} asks for {item}. The empty shelf answers first.',
+  '{name} orders {item}; there is none left to pour.',
+  '{name} puts in for {item}, then looks hard at the bare spot behind the bar.',
+  '{name} asks for {item}. The last of it is already gone.',
 ];
 
 const ARRIVAL_LINES: string[] = [
@@ -91,8 +98,24 @@ function renderDrinkOrdered(
   );
   return template
     .replaceAll('{name}', payload.name)
+    .replaceAll('{item}', payload.itemName ?? payload.item)
     .replaceAll('{price}', String(payload.price))
     .replaceAll('{currency}', CURRENCY_NAME);
+}
+
+function renderStockOut(
+  payload: Extract<JournalPayload, { type: 'stock_out' }>,
+  ctx: RenderContext,
+): string {
+  return cyclePick(
+    STOCK_OUT_LINES,
+    ctx.seed,
+    'stock-out',
+    ctx.day,
+    (ctx.tick - 1) * 7 + payload.colonistId - 1,
+  )
+    .replaceAll('{name}', payload.name)
+    .replaceAll('{item}', payload.itemName);
 }
 
 export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): string {
@@ -116,6 +139,8 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       );
     case 'drink_ordered':
       return renderDrinkOrdered(payload, ctx);
+    case 'stock_out':
+      return renderStockOut(payload, ctx);
     case 'day_completed':
       return `Day ${payload.day} closes out: ${payload.drinksSold} drinks poured, ${payload.revenue} ${CURRENCY_NAME} in the till.`;
     case 'day_ledger_closed':

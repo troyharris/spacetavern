@@ -11,6 +11,39 @@ import type { SimColonist, SimJournalEntry, SimState } from './types.js';
 const EVENING_TICKS = 8;
 const SEED_COUNT = 50;
 
+const finiteMenu = () => [
+  {
+    key: 'swill',
+    name: 'cheap swill',
+    displayOrder: 0,
+    unitCost: 2,
+    referencePrice: 4,
+    price: 4,
+    stock: 24,
+    pendingRestock: 0,
+  },
+  {
+    key: 'lager',
+    name: 'standard lager',
+    displayOrder: 1,
+    unitCost: 3,
+    referencePrice: 6,
+    price: 6,
+    stock: 16,
+    pendingRestock: 0,
+  },
+  {
+    key: 'imported_spirit',
+    name: 'imported spirit',
+    displayOrder: 2,
+    unitCost: 6,
+    referencePrice: 10,
+    price: 10,
+    stock: 8,
+    pendingRestock: 0,
+  },
+];
+
 function freshCast(): SimColonist[] {
   return [
     {
@@ -98,21 +131,10 @@ function freshState(): SimState {
       restockSpendToday: 0,
       otherIncomeToday: 0,
       otherExpenseToday: 0,
-      upkeep: 0,
+      upkeep: 18,
       insolvencySinceDay: null,
     },
-    menu: [
-      {
-        key: 'swill',
-        name: 'cheap swill',
-        displayOrder: 0,
-        unitCost: 0,
-        referencePrice: 0,
-        price: 4,
-        stock: null,
-        pendingRestock: 0,
-      },
-    ],
+    menu: finiteMenu(),
     economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
@@ -140,11 +162,11 @@ function playFullEvening(seed: number): { entries: SimJournalEntry[]; states: Si
 
 describe('sim invariants (property tests across many seeds)', () => {
   for (let seed = 1; seed <= SEED_COUNT; seed++) {
-    it(`seed ${seed}: money is conserved across the whole evening`, () => {
+    it(`seed ${seed}: visible money plus the upkeep sink is conserved`, () => {
       const { states } = playFullEvening(seed);
       const before = totalCash(states[0]!);
       const after = totalCash(states.at(-1)!);
-      expect(after).toBe(before);
+      expect(after + states[0]!.tavern.upkeep).toBe(before);
     });
 
     it(`seed ${seed}: no colonist cash ever goes negative`, () => {
@@ -152,6 +174,16 @@ describe('sim invariants (property tests across many seeds)', () => {
       for (const state of states) {
         for (const c of state.colonists) {
           expect(c.cash).toBeGreaterThanOrEqual(0);
+        }
+      }
+    });
+
+    it(`seed ${seed}: stock never goes negative`, () => {
+      const { states } = playFullEvening(seed);
+      for (const state of states) {
+        for (const item of state.menu) {
+          expect(item.stock).not.toBeNull();
+          expect(item.stock).toBeGreaterThanOrEqual(0);
         }
       }
     });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { journalPayload } from '../shared/journal.js';
 import { pickAmbientLine } from './ambient.js';
 import { renderJournalLine, type RenderContext } from './templates.js';
 
@@ -39,9 +40,37 @@ describe('routine event presentation variety', () => {
       colonistId: 3,
       name: 'Chen',
       item: 'swill',
+      itemName: 'cheap swill',
       price: 4,
+      unitCost: 2,
     };
     expect(renderJournalLine(payload, ctx(4))).toBe(renderJournalLine(payload, ctx(4)));
+  });
+
+  it('renders a finite-stock failure in fiction', () => {
+    const text = renderJournalLine(
+      {
+        type: 'stock_out',
+        colonistId: 2,
+        name: 'Dmitri',
+        item: 'lager',
+        itemName: 'standard lager',
+      },
+      ctx(3),
+    );
+    expect(text).toContain('Dmitri');
+    expect(text).toContain('standard lager');
+  });
+
+  it('keeps old drink rows without Phase 2 item facts readable', () => {
+    const payload = journalPayload.parse({
+      type: 'drink_ordered',
+      colonistId: 1,
+      name: 'Okafor',
+      item: 'swill',
+      price: 4,
+    });
+    expect(renderJournalLine(payload, ctx(2))).toContain('swill');
   });
 
   it('keeps legacy day_completed rows readable beside the complete ledger closure', () => {

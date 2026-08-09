@@ -5,7 +5,7 @@
     "tick": 1,
     "rngPositions": {
       "arrivals": 7,
-      "purchases": 2,
+      "purchases": 4,
       "mood": 2
     }
   },
@@ -24,14 +24,18 @@
     "colonistId": 1,
     "name": "Okafor",
     "item": "swill",
-    "price": 4
+    "itemName": "cheap swill",
+    "price": 4,
+    "unitCost": 2
   },
   {
     "type": "drink_ordered",
     "colonistId": 3,
     "name": "Reyes",
-    "item": "swill",
-    "price": 4
+    "item": "imported_spirit",
+    "itemName": "imported spirit",
+    "price": 10,
+    "unitCost": 6
   },
   {
     "type": "tick_advanced",
@@ -39,7 +43,7 @@
     "tick": 2,
     "rngPositions": {
       "arrivals": 12,
-      "purchases": 5,
+      "purchases": 10,
       "mood": 5
     }
   },
@@ -59,19 +63,12 @@
     "name": "Chen"
   },
   {
-    "type": "drink_ordered",
-    "colonistId": 3,
-    "name": "Reyes",
-    "item": "swill",
-    "price": 4
-  },
-  {
     "type": "tick_advanced",
     "day": 1,
     "tick": 3,
     "rngPositions": {
       "arrivals": 15,
-      "purchases": 8,
+      "purchases": 16,
       "mood": 8
     }
   },
@@ -87,10 +84,21 @@
   },
   {
     "type": "drink_ordered",
+    "colonistId": 1,
+    "name": "Okafor",
+    "item": "swill",
+    "itemName": "cheap swill",
+    "price": 4,
+    "unitCost": 2
+  },
+  {
+    "type": "drink_ordered",
     "colonistId": 2,
     "name": "Dmitri",
-    "item": "swill",
-    "price": 4
+    "item": "lager",
+    "itemName": "standard lager",
+    "price": 6,
+    "unitCost": 3
   },
   {
     "type": "tick_advanced",
@@ -98,7 +106,7 @@
     "tick": 4,
     "rngPositions": {
       "arrivals": 17,
-      "purchases": 9,
+      "purchases": 18,
       "mood": 9
     }
   },
@@ -118,7 +126,7 @@
     "tick": 5,
     "rngPositions": {
       "arrivals": 21,
-      "purchases": 9,
+      "purchases": 18,
       "mood": 9
     }
   },
@@ -133,7 +141,7 @@
     "tick": 6,
     "rngPositions": {
       "arrivals": 29,
-      "purchases": 12,
+      "purchases": 24,
       "mood": 12
     }
   },
@@ -154,10 +162,12 @@
   },
   {
     "type": "drink_ordered",
-    "colonistId": 4,
-    "name": "Chen",
+    "colonistId": 1,
+    "name": "Okafor",
     "item": "swill",
-    "price": 4
+    "itemName": "cheap swill",
+    "price": 4,
+    "unitCost": 2
   },
   {
     "type": "tick_advanced",
@@ -165,7 +175,7 @@
     "tick": 7,
     "rngPositions": {
       "arrivals": 31,
-      "purchases": 15,
+      "purchases": 30,
       "mood": 15
     }
   },
@@ -173,15 +183,10 @@
     "type": "drink_ordered",
     "colonistId": 3,
     "name": "Reyes",
-    "item": "swill",
-    "price": 4
-  },
-  {
-    "type": "drink_ordered",
-    "colonistId": 4,
-    "name": "Chen",
-    "item": "swill",
-    "price": 4
+    "item": "imported_spirit",
+    "itemName": "imported spirit",
+    "price": 10,
+    "unitCost": 6
   },
   {
     "type": "tick_advanced",
@@ -189,7 +194,7 @@
     "tick": 8,
     "rngPositions": {
       "arrivals": 34,
-      "purchases": 17,
+      "purchases": 34,
       "mood": 17
     }
   },
@@ -209,6 +214,15 @@
     "name": "Dmitri"
   },
   {
+    "type": "drink_ordered",
+    "colonistId": 2,
+    "name": "Dmitri",
+    "item": "swill",
+    "itemName": "cheap swill",
+    "price": 4,
+    "unitCost": 2
+  },
+  {
     "type": "colonist_departed",
     "colonistId": 2,
     "name": "Dmitri"
@@ -221,20 +235,20 @@
   {
     "type": "upkeep_paid",
     "day": 1,
-    "amount": 0
+    "amount": 18
   },
   {
     "type": "day_ledger_closed",
     "day": 1,
     "openingCash": 200,
-    "salesRevenue": 28,
+    "salesRevenue": 42,
     "drinksSold": 7,
-    "costOfGoods": 0,
+    "costOfGoods": 23,
     "restockSpend": 0,
-    "upkeep": 0,
+    "upkeep": 18,
     "otherIncome": 0,
     "otherExpense": 0,
-    "closingCash": 228,
+    "closingCash": 224,
     "wageIndex": 1,
     "supplyCostIndex": 1,
     "paydayTotal": 0

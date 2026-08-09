@@ -71,7 +71,7 @@ export interface SimMenuItem {
   unitCost: number;
   referencePrice: number;
   price: number;
-  /** null = infinite stock (slice: docs/06 "one drink type, fixed price, infinite stock"). */
+  /** null is tolerated only while reading a pre-migration/legacy fixture; schema 9 is finite. */
   stock: number | null;
   pendingRestock: number;
 }
@@ -129,7 +129,16 @@ export type SimJournalEntry =
   | { type: 'tick_advanced'; day: number; tick: number; rngPositions: Record<string, number> }
   | { type: 'colonist_arrived'; colonistId: number; name: string }
   | { type: 'colonist_departed'; colonistId: number; name: string }
-  | { type: 'drink_ordered'; colonistId: number; name: string; item: string; price: number }
+  | {
+      type: 'drink_ordered';
+      colonistId: number;
+      name: string;
+      item: string;
+      price: number;
+      itemName?: string;
+      unitCost?: number;
+    }
+  | { type: 'stock_out'; colonistId: number; name: string; item: string; itemName: string }
   | { type: 'day_completed'; day: number; drinksSold: number; revenue: number }
   | { type: 'upkeep_paid'; day: number; amount: number }
   | ({ type: 'day_ledger_closed' } & SimDailyLedger)
