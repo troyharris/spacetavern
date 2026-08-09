@@ -11,3 +11,4 @@ eval-results/
 # npm run harvest output (docs/13 tooling — raw dumps staged for manual review before a curated
 # fixture is promoted into a real test file elsewhere in src/narrator/fixtures/)
 src/narrator/fixtures/harvested/
+config.json

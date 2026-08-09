@@ -1,4 +1,5 @@
 import type { BeatSeed } from '../content/beat-seeds.js';
+import { CURRENCY_NAME } from '../content/tuning.js';
 import { PLAYER_ID } from '../shared/constants.js';
 import {
   MAX_EFFECTS_PER_RESPONSE,
@@ -129,6 +130,10 @@ export function buildBeatBrief(params: {
   const participants = participantIds
     .map((id) => state.colonists.find((c) => c.id === id))
     .filter((c): c is SimColonist => c !== undefined);
+  const menuFacts = state.menu.map(
+    (item) =>
+      `The current price of ${item.name} is exactly ${item.price} ${CURRENCY_NAME} per pour.`,
+  );
 
   return {
     beatId,
@@ -139,7 +144,7 @@ export function buildBeatBrief(params: {
     day: state.day,
     tick: state.tick,
     situation: seed.situation,
-    simFacts: participants.map((c) => `${c.name} is ${presenceLine(c)}.`),
+    simFacts: [...menuFacts, ...participants.map((c) => `${c.name} is ${presenceLine(c)}.`)],
     roomOccupants: state.colonists
       .filter((colonist) => colonist.present)
       .map((colonist) => ({

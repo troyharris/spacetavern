@@ -269,9 +269,14 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
           {error && <div className="error">{error}</div>}
           <div className="input-bar">
             {awaitingInput && (
-              <div className="input-prompt">
-                &gt; {(data.pendingBeat?.colonistName ?? 'SOMEONE').toUpperCase()} IS WAITING —
-              </div>
+              <>
+                <div className="input-prompt">
+                  &gt; {(data.pendingBeat?.colonistName ?? 'SOMEONE').toUpperCase()} IS WAITING —
+                </div>
+                <div className="input-help" id="response-format-help">
+                  Describe what you say or do—or both. No special format.
+                </div>
+              </>
             )}
             {openingFailed && (
               <div className="input-prompt">AI NARRATION FAILED — THIS MOMENT IS PRESERVED</div>
@@ -288,9 +293,10 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
               }}
               maxLength={500}
               disabled={!awaitingInput || busy}
+              aria-describedby={awaitingInput ? 'response-format-help' : undefined}
               placeholder={
                 awaitingInput
-                  ? 'Say or do something…'
+                  ? 'Write your response in plain language…'
                   : beatInFlight
                     ? 'The room waits…'
                     : 'Nothing to say right now.'
@@ -299,7 +305,7 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
             {awaitingInput && (
               <div className="input-bar-actions">
                 <button onClick={() => void handleRespond()} disabled={!inputText.trim() || busy}>
-                  Say it
+                  Respond
                 </button>
                 <button onClick={() => void handlePass()} disabled={busy}>
                   Let it pass

@@ -5,7 +5,7 @@ Shared vocabulary for all planning docs, code, and prompts. When code and docs d
 | Term                               | Meaning                                                                                                                                               |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Tick**                           | One in-game hour during tavern open hours; the unit of play, advanced by player click.                                                                |
-| **Evening**                        | The tavern's open hours for one day (assumption: 8 ticks, 16:00–24:00).                                                                               |
+| **Evening**                        | The tavern's open hours for one day: 8 ticks, 16:00–24:00.                                                                                            |
 | **Day**                            | One colony calendar day: an evening plus the end-of-day sequence.                                                                                     |
 | **Beat**                           | A narrated dramatic moment within a tick (any class except ambient). At most one per tick.                                                            |
 | **Ambient**                        | Zero-AI-cost tick content rendered from the template pool (arrivals, orders, flavor lines).                                                           |
@@ -32,7 +32,7 @@ Shared vocabulary for all planning docs, code, and prompts. When code and docs d
 | **Scrip**                          | The colony's currency, paid by the company and spent at the tavern. Resolved 2026-07-20 (`OPEN_QUESTIONS.md`); see `06`.                              |
 | **Wage index / Supply cost index** | The two colony-level economy levers (`06`).                                                                                                           |
 | **Shove**                          | A bounded, decaying push to an economy index from an event.                                                                                           |
-| **Payday**                         | Wage payment day (assumption: every 7 days).                                                                                                          |
+| **Payday**                         | Wage payment day: Days 7, 14, 21, and so on.                                                                                                          |
 | **Insolvency**                     | Tavern cash below zero at end-of-day; starts the grace countdown to bankruptcy.                                                                       |
 | **Bankruptcy**                     | The MVP game-over: insolvency unresolved past the grace period.                                                                                       |
 | **On-screen / Off-screen**         | Hourly-simulated (present in tavern) vs. daily-simulated (rest of colony).                                                                            |

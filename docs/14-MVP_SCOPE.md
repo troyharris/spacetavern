@@ -8,6 +8,9 @@ Precise in/out lists for the two build targets. "Out" is as binding as "in": any
 
 **Purpose:** prove the loop is fun and the AI contract holds before building breadth. Exit criterion: a stranger plays one evening and wants another; the four canonical fixtures pass; quit/reopen mid-beat resumes perfectly.
 
+**Closed 2026-08-08:** the exit criterion passed. The accepted evidence and final finding
+dispositions are recorded in `playtests/PHASE_1_CLOSEOUT.md`.
+
 ### In
 
 - One evening (8 ticks), hand-authored cast of ~5 colonists

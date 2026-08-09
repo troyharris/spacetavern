@@ -48,7 +48,12 @@ Dependency direction: `ui → shared ← server → orchestrator → {sim, narra
 
 - **Tick:** UI posts `advance` → orchestrator runs the sim and deterministically prepares beat casting in memory → one transaction commits the tick snapshot/journal, beat brief or empty-room reschedule, and final RNG positions → only then does async narration begin; effects commit as a follow-up transaction linked in the journal.
 - **Pending input:** decision beats persist as pending state (`10`); any later session (post-refresh, post-quit) resumes them identically.
-- **End of day:** deterministic rollover plus a pending-summary work row commits first; AI runs outside the transaction, and startup/repeated close requests resume the idempotent work until exactly one summary is committed.
+- **End of day:** deterministic rollover, immutable ledger, warnings or bankruptcy, journal rows,
+  and pending-summary work commit first; AI runs outside the transaction. Startup/repeated close
+  requests resume the idempotent work until exactly one ledger and summary are committed. A finished
+  game schedules no next beat but keeps a failed final summary retryable.
+- **Between days:** one typed management mutation transactionally replaces the full menu plan. The
+  open mutation atomically receives and charges its fixed quote before entering evening phase.
 - **Required-AI failure mode:** configuration is validated before the database opens. If a configured model later fails, deterministic state remains committed but story progress pauses in a persisted retry state. A status chip and task-specific retry control make the failure explicit; no substitute prose is generated (ADR-0007).
 
 ## Configuration
@@ -88,3 +93,14 @@ One required config file + env for secrets: `{ endpoints: {default: {baseUrl, ap
 - 2026-07-20 — Narration lands via polling, not SSE (both were allowed — "SSE optional (polling acceptable)"). The UI polls `GET /api/games/:id/beat` every ~800ms while a beat is `narrating`/`resolving` (`src/ui/Bar.tsx`); the async work itself runs via an in-memory tracked-promise map (`src/orchestrator/inFlight.ts`) so a poll never double-fires an AI call, and a crash/restart's "nothing in flight" is exactly the signal the startup integrity check needs.
 - 2026-07-20 — Tick-time beat preparation and durable daily summaries use the atomic/resumable protocols above; failure-injection tests cover rollback, post-commit recovery, AI-call failure, and pre-finalization failure.
 - 2026-08-08 — ADR-0007 removes runtime fallback/offline play. Missing configuration fails startup; exhausted calls persist explicit retry states without narration or effects.
+- 2026-08-08 — Phase 2 extends the typed API with `PUT /api/games/:id/management`, whose body is
+  `{ items: [{ itemKey, price, restockQuantity }] }`. It requires exactly one line for each known
+  item, rejects missing/duplicate/unknown lines, replaces the whole plan, and is valid only for an
+  active closed game with a completed summary. Unchanged requests are idempotent. Game views add
+  `game.status`, `game.finishedReason`, and `game.finishedDay`; `menu[]` entries expose `key`, `name`,
+  `displayOrder`, `unitCost`, `referencePrice`, `price`, `stock`, `pendingRestock`, and
+  `restockUnitCost`; `economy` exposes `wageIndex`, `supplyCostIndex`, and `nextPaydayDay`; the latest
+  `ledger` exposes all raw fields plus `grossMargin` and `cashMovement`; `insolvency` exposes
+  `sinceDay` and `recoveryDaysRemaining` or is null; and `ending` exposes reason, day, and authored
+  player-facing text or is null. Game-list rows add `status`. Canonical shared Zod schemas validate
+  every request and response at server and UI boundaries.

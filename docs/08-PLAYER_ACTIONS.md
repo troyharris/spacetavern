@@ -34,11 +34,11 @@ If the player's action is _possible in fiction_, it happens — even when unwise
 
 Some input can't or won't be honored. The response contract includes a `stance` field:
 
-| stance      | Meaning                                                | Example input → response shape                                                                                                                                                                                                 |
-| ----------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `played`    | action happens as stated                               | "I punch him" → it lands, with consequences                                                                                                                                                                                    |
-| `reframed`  | honored at the scale the fiction allows                | "I give everyone free drinks forever" → tonight's round is on the house (a `money_delta`/flag), narrated as the grand gesture it was; "forever" is not a thing the ledger does                                                 |
-| `deflected` | impossible or out-of-tone; the _moment_ still responds | "I call in an airstrike" → "Nobody's coming to bomb Krieger Station over a spilled drink. The room waits to see what you actually do."; explicit content → the scene fades tastefully / the colonist redirects, per tone rules |
+| stance      | Meaning                                                | Example input → response shape                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `played`    | action happens as stated                               | "I punch him" → it lands, with consequences                                                                                                                                                                                                   |
+| `reframed`  | honored at the scale the fiction allows                | "I give everyone free drinks forever" → tonight's round is on the house (a `money_delta`/flag), narrated as the grand gesture it was; "forever" is not a thing the ledger does                                                                |
+| `deflected` | impossible or out-of-tone; the _moment_ still responds | "I call in an airstrike" → "Nobody's coming to bomb Krieger Station over a spilled drink. A tired laugh runs down the bar, and conversation resumes."; explicit content → the scene fades tastefully / the colonist redirects, per tone rules |
 
 Deflections cost nothing mechanically (no effects) and never break character. Repeated absurdist input just becomes a bartender with a reputation for talking nonsense — the world absorbing it _is_ the response.
 
@@ -80,3 +80,7 @@ Mature-but-tasteful (`01-DESIGN_PILLARS.md`, tone pillar): violence, death, grie
 
 - Whether decision beats can time out (auto-`let it pass` after N ticks) or wait indefinitely.
 - Exact fatigue/cap presentation so it never feels like a meter.
+
+## Resolved (dated)
+
+- 2026-08-08 — One-shot action resolutions, including deflections, must close the beat and return control to the tick loop. They never ask what the keeper does next or say that someone awaits another response. A Phase 1 playtest exposed the false affordance when a resolution ended with “awaits your response” after the UI had correctly closed input.

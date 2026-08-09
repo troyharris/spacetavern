@@ -34,9 +34,16 @@ The complete set of state changes the AI may propose. Anything else in a respons
 | `reputation_delta`         | amount                                                                  | \|amount\| ≤ 10                                                       |
 | `set_flag`                 | scope (colonist\|tavern\|colony), key from registry, value, expires_day | keys are a registered enum, not free text                             |
 | `schedule_followup`        | hint, participants, earliest_day, expires_day                           | hint ≤200 chars; live-followup cap                                    |
-| `push_economy_index`       | index, amount, decay_days                                               | only from global-event tasks; \|amount\| ≤ 0.3                        |
+| `push_economy_index`       | index, amount, decay_days                                               | reserved for Phase 4 global-event tasks; \|amount\| ≤ 0.3             |
 
-**Deliberately absent:** kill/depart colonist (post-MVP, will be a separate high-tier contract with its own gate), create colonist, set any score to an absolute value, touch prices/stock levels, marry (sim-gated transition), end the game. Absence from the vocabulary — not prompt instructions — is what makes these impossible.
+**Deliberately absent:** kill/depart colonist (post-MVP, will be a separate high-tier contract with its own gate), create colonist, set any score, price, or stock level to an absolute value, place restock orders, marry (sim-gated transition), start/clear insolvency, or end the game. Absence from the vocabulary — not prompt instructions — is what makes these impossible.
+
+Phase 2 does not expose `push_economy_index` through a playable task, route, UI control, or event
+seed. Its balance harness calls the pure sim shove operation directly; `effects/v1` is not bumped to
+pull Phase 4 authority forward. Existing `money_delta` and `inventory_delta` shapes remain v1:
+tavern money changes feed the day's other-income/other-expense tallies, while a negative inventory
+delta applies only available stock and adds actual replacement cost to cost of goods without adding
+revenue or cash movement. Every inventory adjustment emits the requested and applied quantities.
 
 Versioning: the vocabulary is versioned (`effects/v1`); schemas, prompts, fixtures, and the validator advance together.
 
@@ -70,7 +77,7 @@ Timeouts per task (assumption: 30 s narrate/resolve, 60 s generation tasks). No 
 
 ## Prompt assembly
 
-Prompts are built from versioned templates per task: system frame (world bible + tone rules) + beat brief (sim-provided facts) + lightweight room occupants with valid witness IDs + hot context (stat lines, bio_facts, top memories, relationship lines for primary participants) + an explicit total/per-colonist effect budget + task instructions + schema. Prompts never include the full journal or full diaries. The world bible is a hand-maintained content file, not generated.
+Prompts are built from versioned templates per task: system frame (world bible + tone rules) + beat brief (sim-provided facts, including the current menu and exact prices) + lightweight room occupants with valid witness IDs + hot context (stat lines, bio_facts, top memories, relationship lines for primary participants) + an explicit total/per-colonist effect budget + task instructions + schema. Prompts never include the full journal or full diaries. The world bible is a hand-maintained content file, not generated.
 
 ## Structured output mechanism
 
@@ -95,6 +102,10 @@ Use the endpoint's JSON-schema/structured-output mode where available; degrade t
 - 2026-07-20 — Every actual network attempt is logged separately with exact request payload, raw response text, endpoint/model metadata, latency, transport error, and validation report. Attempt logs link to the resulting beat/summary lifecycle journal row; clamps and dropped raw effects land atomically with the applied result.
 - 2026-07-20 — Bearerless OpenAI-compatible endpoints are valid; the client simply omits `Authorization` when no key resolves.
 - 2026-08-08 — ADR-0007 makes AI configuration mandatory and removes both configured fallback models and deterministic narrative degradation. Exhausted calls persist the exact work for explicit retry.
+- 2026-08-08 — `resolve_player_action` is explicitly a closing turn. Obvious invitations for another response fail validation and use the bounded correction retry; the prompt also requires a settled reaction or consequence. This preserves the one-shot action contract and prevents narration from advertising input the UI cannot accept.
+- 2026-08-08 — Phase 2 keeps economy shoves as a pure harness-only sim seam; playable AI tasks do
+  not gain `push_economy_index` before Phase 4. Existing money/inventory effects become ledger-aware
+  without changing their `effects/v1` wire shape.
 
 ## Unresolved
 

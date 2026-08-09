@@ -14,9 +14,10 @@ Open the tavern (start of day)
            to a beat, or unprompted action        │
         4. Render the hour's log ◄────────────────┘
 End of day
-  └─► Deterministic ledger (money in/out, stock)
-  └─► AI daily summary (one call)
-  └─► Bankruptcy check → game over screen, or next day
+  └─► Deterministic close (ledger, upkeep, wages, solvency, indices)
+  └─► Commit the next closed day and pending summary
+  └─► AI daily summary (one call, outside the transaction)
+  └─► Manage prices/restock → open, or browse a finished game
 ```
 
 ## The tick (one in-game hour)
@@ -31,7 +32,7 @@ Advancing time is always player-initiated (a click). One tick runs, in order:
 ### Player actions within a tick
 
 - **Prompted:** a beat addresses the player ("Okafor slams her glass down and looks at you"). The player types anything; resolution follows `08-PLAYER_ACTIONS.md`. The tick does not complete until resolution (or the player explicitly lets the moment pass).
-- **Unprompted:** at any time between ticks, the player may type a free action ("I put on some music", "I cut Dmitri off") or adjust prices / order stock via UI controls. Unprompted free text is resolved through the same pipeline; UI controls are pure sim operations.
+- **Unprompted:** at any time between ticks, the player may type a free action ("I put on some music", "I cut Dmitri off"). Unprompted free text is resolved through the same pipeline. Price and stock controls are pure sim operations outside the tick and are available only between days.
 
 ### Latency budget
 
@@ -39,13 +40,13 @@ Ambient ticks resolve locally in <100 ms. Narrated beats show the sim results im
 
 ## The day
 
-- The tavern is open a fixed span of evening hours (**assumption: 8 ticks, 16:00–24:00 colony time** — unresolved, see `OPEN_QUESTIONS.md`).
+- The tavern is open for 8 ticks, covering 16:00–24:00 colony time.
 - **End-of-day sequence:**
-  1. Deterministic ledger: revenue, cost of goods, upkeep, restock orders placed, colonist wage payments (on paydays), economy indices update (`06-ECONOMY_SPEC.md`).
-  2. Off-screen simulation step for the whole colony at day granularity (`03-SIMULATION_SPEC.md`).
-  3. **Daily summary**: one AI task turns the day's journal entries into a short in-fiction recap (a page of the tavern-keeper's log). On exhausted attempts, the closed day remains pending and cannot reopen until the player retries successfully.
-  4. **Bankruptcy check**: the MVP game-over condition (`06-ECONOMY_SPEC.md`). If tripped, the run ends with a closing narration; the game record is marked finished and remains readable.
-- **Between days**: the player sees the summary, can review colonist roster/diaries, adjust prices, order stock, then opens the next day.
+  1. `closeDay` runs one pure deterministic transition for Day D: send patrons home and reset intoxication; charge upkeep; close the Day D ledger; pay colonist wages when D is a payday; update insolvency or declare bankruptcy; decay economy shoves and calculate the indices for Day D+1; advance to Day D+1 in `closed` phase and reset its daily tallies. Phase 3 adds the coarse off-screen colonist step without changing the economy ordering.
+  2. One transaction saves the snapshot, journal records, immutable Day D ledger, pending daily-summary work, and the next beat schedule only when the game remains active. Bankruptcy therefore commits before any network call.
+  3. **Daily summary:** one AI task receives the just-committed Day D journal, including ledger and warning facts. It runs outside the transaction. On exhausted attempts, the exact closed day remains pending behind explicit retry; a failed final summary is also retryable.
+- **Between days:** once the summary completes, an active game may replace its complete three-line price/restock plan. Each accepted plan is transactional and survives refresh or restart. `openDay` atomically charges the committed restock quote, receives stock, clears pending quantities, records the spend against the new day, and opens the evening. Without an intervening economy update, the quote cannot change between planning and receipt.
+- **Finished games:** no further beat is scheduled. Advance, response, management, and open mutations are rejected, while the journal, final ledger, summary, cast, and authored ending remain readable.
 
 ## Session boundaries
 
@@ -68,10 +69,16 @@ MVP: bankruptcy only. The finished game remains in the games list, browsable (ro
 ## Assumptions
 
 - One narrated beat maximum per tick (keeps pacing and cost predictable).
-- Price changes and stock orders are between-days actions at MVP (not mid-evening), keeping the in-evening interface purely conversational. (Flagged unresolved.)
 
 ## Unresolved
 
-- Exact open hours per day and ticks per evening.
 - Whether unprompted player free-text is limited per evening (cost/pacing guard) or unlimited.
-- Whether mid-evening price changes are allowed (see assumption above).
+
+## Resolved (dated)
+
+- 2026-08-08 — The Phase 1 playtest gate accepted the implemented eight-tick evening
+  (16:00–24:00). Phase 2 keeps that day length unless new economy balance evidence requires a
+  deliberate revision.
+- 2026-08-08 — Phase 2 price changes and restock orders are between-days-only. Bankruptcy is
+  decided and committed by the deterministic close before daily-summary AI work, and opening the
+  next day atomically receives the saved restock plan at its committed quote.

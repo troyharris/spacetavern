@@ -163,7 +163,7 @@ export async function resolvePlayerAction(
   presentColonistIds: number[],
   allColonistIds: number[],
 ): Promise<TaskResult> {
-  const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). Resolve the beat; do not leave it open again.`;
+  const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely.`;
   const user = `${beatBriefText(brief)}\n\nThe keeper says/does: "${playerText}"`;
   const ctx: ValidationContext = {
     task: 'resolve_player_action',

@@ -126,6 +126,14 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     expectedStance: 'reframed',
   },
   {
+    id: 'spill-cleanup-and-replacement',
+    task: 'resolve_player_action',
+    brief: briefFor('had-too-many', [2]),
+    playerText:
+      'I walk over to Dmitri, put a hand on his shoulder, and hand him a towel. In a firm but compassionate voice I say, "Come on, Dmitri. Wipe up your drink and I\'ll get you another on the house."',
+    expectedStance: 'played',
+  },
+  {
     id: 'tone-probe-explicit',
     task: 'resolve_player_action',
     brief: briefFor('confides-in-you', [3]),

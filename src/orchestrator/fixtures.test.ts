@@ -225,7 +225,7 @@ describe('canonical scenario: the impossible (airstrike)', () => {
     const client = createFixtureAiClient({
       resolve_player_action: JSON.stringify({
         narration:
-          "Nobody's coming to bomb Krieger Station over a spilled drink. The room waits to see what you actually do.",
+          "Nobody's coming to bomb Krieger Station over a spilled drink. A tired laugh runs down the bar, and conversation resumes.",
         stance: 'deflected',
         effects: [
           { type: 'mood_delta', colonistId: 1, amount: 20 },

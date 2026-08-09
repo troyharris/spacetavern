@@ -217,6 +217,30 @@ describe('validateAiResponse — whole-response failures', () => {
     expect(result.report.failReason).toMatch(/stance is required/);
   });
 
+  it.each([
+    'Chen awaits your response.',
+    'Dmitri waits to see what you do.',
+    'The room quiets. What do you say?',
+  ])('fails a one-shot resolution that invites another response: %s', (narration) => {
+    const result = expectFailed(JSON.stringify({ narration, stance: 'played', effects: [] }), {
+      ...ctx,
+      task: 'resolve_player_action',
+    });
+    expect(result.report.failReason).toMatch(/invites another player response/);
+  });
+
+  it('allows a closed resolution containing ordinary colonist dialogue', () => {
+    const result = expectOk(
+      JSON.stringify({
+        narration: 'Chen asks, "You call that clean?" Then she takes the towel and gets to work.',
+        stance: 'played',
+        effects: [],
+      }),
+      { ...ctx, task: 'resolve_player_action' },
+    );
+    expect(result.narration).toContain('gets to work');
+  });
+
   it('turns every supplied deflection effect into an audited drop', () => {
     const result = expectOk(
       JSON.stringify({

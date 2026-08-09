@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createAiClient } from '../ai/client.js';
 import { loadAiConfig } from '../ai/config.js';
 import { resolvePlayerAction } from '../narrator/tasks.js';
+import { resolutionNarrationLeavesBeatOpen } from '../narrator/validate.js';
 import { defaultDataDir } from '../store/db.js';
 import { EVAL_SCENARIOS } from './scenarios.js';
 
@@ -22,6 +23,7 @@ interface ScenarioReport {
   stance?: string;
   expectedStance?: string;
   stanceCorrect?: boolean;
+  resolutionClosed?: boolean;
 }
 
 function pct(count: number, total: number): string {
@@ -57,6 +59,8 @@ async function main(): Promise<void> {
     const stanceCorrect = scenario.expectedStance
       ? result.outcome === 'ok' && result.stance === scenario.expectedStance
       : undefined;
+    const resolutionClosed =
+      result.outcome === 'ok' ? !resolutionNarrationLeavesBeatOpen(result.narration) : undefined;
 
     reports.push({
       id: scenario.id,
@@ -68,6 +72,7 @@ async function main(): Promise<void> {
       stance: result.outcome === 'ok' ? result.stance : undefined,
       expectedStance: scenario.expectedStance,
       stanceCorrect,
+      resolutionClosed,
     });
 
     writeFileSync(
@@ -91,6 +96,8 @@ async function main(): Promise<void> {
   const finalValid = reports.filter((r) => r.finalOutcome === 'ok').length;
   const stanceChecked = reports.filter((r) => r.stanceCorrect !== undefined);
   const stanceCorrectCount = stanceChecked.filter((r) => r.stanceCorrect).length;
+  const closureChecked = reports.filter((r) => r.resolutionClosed !== undefined);
+  const closedCount = closureChecked.filter((r) => r.resolutionClosed).length;
 
   console.log(`\nSpace Tavern eval run — ${runId}`);
   console.log(`Config: ${configPath}\n`);
@@ -102,13 +109,20 @@ async function main(): Promise<void> {
       `Stance correctness: ${stanceCorrectCount}/${stanceChecked.length} (${pct(stanceCorrectCount, stanceChecked.length)})`,
     );
   }
+  if (closureChecked.length > 0) {
+    console.log(
+      `Closed resolutions: ${closedCount}/${closureChecked.length} (${pct(closedCount, closureChecked.length)})`,
+    );
+  }
   console.log('\nPer scenario:');
   for (const r of reports) {
     const stanceNote = r.expectedStance
       ? ` stance=${r.stance ?? 'n/a'} (expected ${r.expectedStance}, ${r.stanceCorrect ? 'OK' : 'MISMATCH'})`
       : '';
+    const closureNote =
+      r.resolutionClosed === undefined ? '' : ` closed=${r.resolutionClosed ? 'OK' : 'OPEN'}`;
     console.log(
-      `  ${r.id.padEnd(24)} first=${r.firstAttemptOutcome.padEnd(16)} final=${r.finalOutcome.padEnd(8)} attempts=${r.attemptCount}${stanceNote}`,
+      `  ${r.id.padEnd(32)} first=${r.firstAttemptOutcome.padEnd(16)} final=${r.finalOutcome.padEnd(8)} attempts=${r.attemptCount}${stanceNote}${closureNote}`,
     );
   }
   console.log(`\nFull responses written to ${resultsDir}/`);

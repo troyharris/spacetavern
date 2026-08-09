@@ -11,7 +11,7 @@ A colonist is a row of small numbers plus a growing body of text. The numbers dr
 | id                  | stable id       | never reused, even after death/departure (post-MVP)                                                                                                                          |
 | name, age, pronouns | identity        | generated at game creation                                                                                                                                                   |
 | job                 | enum-ish string | e.g. geologist, med-tech, hauler, comms, admin, botanist                                                                                                                     |
-| wage_rate           | number          | multiplied by colony wage index on paydays                                                                                                                                   |
+| wage_rate           | number          | on each seven-day payday receives `round(wage_rate × 7 × wage_index)` whole scrip from the external company                                                                  |
 | cash                | number          | disposable money; drinks come out of this                                                                                                                                    |
 | sociability         | 0–100 trait     | baseline pull toward the tavern                                                                                                                                              |
 | temperament traits  | small fixed set | e.g. `hot_headed`, `melancholy`, `gregarious`, `private`, `romantic`, `stoic` — 2–3 per colonist, drawn from a curated list; traits bias arrival, drinking, and beat casting |
@@ -66,3 +66,9 @@ The player is **not** a full colonist. They have: name, backstory (written or AI
 - Final trait list and their exact sim modifiers.
 - Whether romance orientation/preferences are explicit generated fields or left implicit to the narrator within tone rules (interacts with `05` and `08`).
 - Job roster and its mapping to shift patterns (interacts with `03`).
+
+## Resolved (dated)
+
+- 2026-08-08 — Phase 2 paydays occur on Days 7, 14, 21, and so on. Each active colonist receives
+  `round(wage_rate × 7 × wage_index)` whole scrip; wages are external income and do not reduce
+  tavern cash.

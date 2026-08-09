@@ -1,5 +1,5 @@
 import type { JournalPayload } from '../shared/journal.js';
-import { hashPick, pickAmbientLine } from './ambient.js';
+import { cyclePick, pickAmbientLine } from './ambient.js';
 import { CURRENCY_NAME } from './tuning.js';
 
 // Journal type -> log-line template. Rendering happens server-side; the UI stays dumb and
@@ -22,19 +22,72 @@ const DRINK_ORDER_LINES: string[] = [
   '{name} counts out {price} {currency} and knocks back a swill.',
   '{name} taps the counter twice — the usual — and pays {price} {currency}.',
   '{name} orders without a word, drops {price} {currency}, drinks fast.',
+  '{name} hooks a stool with one boot and puts down {price} {currency} for a swill.',
+  '{name} trades {price} {currency} for a swill and takes it to the far end of the bar.',
+  '{name} palms over {price} {currency}; the swill is gone in three pulls.',
+  '{name} sets {price} {currency} on the wet counter and claims a swill.',
+  '{name} orders the cheap stuff and pushes {price} {currency} under the rail.',
+  '{name} fishes out {price} {currency} and nurses a swill beneath the bad lights.',
+  '{name} leaves {price} {currency} by the till and carries a swill back to the room.',
+  '{name} pays {price} {currency} for a swill, no tab and no conversation.',
 ];
+
+const ARRIVAL_LINES: string[] = [
+  '{name} shoulders through the airlock door.',
+  '{name} steps in and stamps red dust from their boots.',
+  '{name} comes through with the corridor cold at their back.',
+  '{name} ducks inside as the pressure door seals behind them.',
+  '{name} arrives smelling faintly of machine oil and outside air.',
+  '{name} slips in, pauses for the room, then heads toward the bar.',
+  '{name} leans into the door and lets it thud shut behind them.',
+  '{name} comes off the corridor and into the tavern light.',
+  '{name} appears at the hatch, work grit still on their sleeves.',
+  '{name} crosses the threshold and takes in who is here.',
+  '{name} pushes in from the station passage and makes for an open stool.',
+  '{name} enters under the airlock lamp and squints into the dim room.',
+];
+
+const DEPARTURE_LINES: string[] = [
+  '{name} heads out into the cold.',
+  '{name} pulls their collar close and steps back into the corridor.',
+  '{name} leaves by the airlock, taking a breath of warm tavern air with them.',
+  '{name} pushes away from the bar and disappears into the station passage.',
+  '{name} gives the room a last look, then shoulders through the hatch.',
+  '{name} steps out beneath the hard white corridor lights.',
+  '{name} drains what remains and makes for the airlock.',
+  '{name} slips away when the pressure door cycles open.',
+  '{name} gets to their feet and leaves the tavern warmth behind.',
+  '{name} heads for the shaft-side corridor without ceremony.',
+  '{name} gathers their things and goes back out onto the station.',
+  '{name} crosses to the hatch and is gone when it seals again.',
+];
+
+/**
+ * Slice events have at most five colonists. A seven-step walk keeps different colonists in the
+ * same or adjacent ticks on different templates, while the daily offset changes the cadence on
+ * later evenings. It remains deterministic and presentation-only.
+ */
+function renderRoutineEvent(
+  templates: readonly string[],
+  category: string,
+  name: string,
+  colonistId: number,
+  ctx: RenderContext,
+): string {
+  const eventIndex = (ctx.tick - 1) * 7 + colonistId - 1;
+  return cyclePick(templates, ctx.seed, category, ctx.day, eventIndex).replaceAll('{name}', name);
+}
 
 function renderDrinkOrdered(
   payload: Extract<JournalPayload, { type: 'drink_ordered' }>,
   ctx: RenderContext,
 ): string {
-  const template = hashPick(
+  const template = cyclePick(
     DRINK_ORDER_LINES,
     ctx.seed,
     'drink',
     ctx.day,
-    ctx.tick,
-    payload.colonistId,
+    (ctx.tick - 1) * 7 + payload.colonistId - 1,
   );
   return template
     .replaceAll('{name}', payload.name)
@@ -52,9 +105,15 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return `${clock}\n${ambient}`;
     }
     case 'colonist_arrived':
-      return `${payload.name} pushes through the airlock door.`;
+      return renderRoutineEvent(ARRIVAL_LINES, 'arrival', payload.name, payload.colonistId, ctx);
     case 'colonist_departed':
-      return `${payload.name} heads out into the cold.`;
+      return renderRoutineEvent(
+        DEPARTURE_LINES,
+        'departure',
+        payload.name,
+        payload.colonistId,
+        ctx,
+      );
     case 'drink_ordered':
       return renderDrinkOrdered(payload, ctx);
     case 'day_completed':

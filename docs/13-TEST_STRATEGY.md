@@ -23,7 +23,21 @@ The pure sim (`03`) is the easiest thing in the game to test and the most import
 
 A scripted player (random-ish policy + scripted free-text choices from a fixture bank) plays whole in-memory games with a **stub AI** (returns fixture responses):
 
-- **Economy balance runs:** hundreds of simulated weeks across strategies (greedy prices, generous, neglectful); assert bankruptcy happens when it should and not when it shouldn't (anti-death-spiral targets from `06`).
+- **Economy balance runs:** fixture/no AI with at least 250 fixed seeds per survival strategy. The
+  initial Phase 2 acceptance gates are:
+  - **Price response:** identical states at 0.75×, 1.0×, and 1.5× reference prices produce strictly
+    descending aggregate arrivals and orders; adjacent bands differ by at least 15% over the fixed
+    sample.
+  - **Deliberate failure:** prices at 2.5× reference with no restocking or correction bankrupt
+    100/100 seeds between Days 8 and 24, with earlier insolvency warnings in every run.
+  - **Competent survival:** reference prices and target-stock restocking survive 84 days for
+    250/250 seeds; fifth-percentile closing cash is at least 50 scrip and stock is never negative.
+  - **Adverse shove survival:** the competent policy receives simultaneous wage −0.30 for 14 days
+    and supply-cost +0.30 for 10 days starting on Day 15, then another pair on Day 50. All 250 seeds
+    survive 84 days, at least 95% finish nonnegative, and every temporary insolvency clears within
+    14 days after the final shove expires.
+  - **Generous viability:** prices at 0.80× reference with target-stock restocking survive 56 days
+    for at least 245/250 seeds.
 - **Pacing runs:** beat-budget distribution over many evenings; spotlight rotation actually rotates.
 - **Persistence crash tests:** kill/reload mid-tick and mid-pending-beat; assert resumed state (the `10` transaction guarantees, actually exercised).
 - **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day.
@@ -63,6 +77,9 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
 
 - 2026-07-20 — Crash coverage injects failures at the former tick/beat transaction seam and before/during/after daily-summary AI work. HTTP tests explicitly close idle/all connections and SQLite, and repeatedly start/stop listeners to guard against CI open handles.
 - 2026-08-08 — ADR-0007 replaces offline-degradation coverage with required-AI retry coverage. Fixture AI remains the network-free test double; it is not a playable runtime mode.
+- 2026-08-08 — Phase 2 fixes the five economy acceptance gates above. They are initial tuning
+  targets, not permission to weaken a failing assertion; evidence for any proposed range change
+  must be documented in `06` and here before the test changes.
 
 ## Unresolved
 

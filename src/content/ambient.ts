@@ -37,12 +37,21 @@ function fnv1a32(str: string): number {
   return hash >>> 0;
 }
 
-/** Deterministic pick from a pool, keyed by arbitrary presentational context — never the RNG. */
-export function hashPick<T>(pool: readonly T[], seed: number, ...parts: (string | number)[]): T {
-  const h = fnv1a32(`${seed}:${parts.join(':')}`);
-  return pool[h % pool.length]!;
+/**
+ * Walk a pool from a deterministic daily offset. Consecutive indices cannot repeat until the
+ * pool is exhausted, which makes short play sessions feel curated without consuming sim RNG.
+ */
+export function cyclePick<T>(
+  pool: readonly T[],
+  seed: number,
+  category: string,
+  day: number,
+  index: number,
+): T {
+  const offset = fnv1a32(`${seed}:${category}:${day}`) % pool.length;
+  return pool[(offset + index) % pool.length]!;
 }
 
 export function pickAmbientLine(seed: number, day: number, tick: number): string {
-  return hashPick(AMBIENT_LINES, seed, 'ambient', day, tick);
+  return cyclePick(AMBIENT_LINES, seed, 'ambient', day, tick - 1);
 }

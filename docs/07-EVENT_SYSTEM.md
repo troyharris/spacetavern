@@ -31,6 +31,10 @@ Global colony events are scheduled at day granularity (end-of-day roll, weighted
 
 Resolutions may include a `schedule_followup` effect: `{hint, participants, earliest_day, expires_day}`. Follow-ups are first-class candidates with priority — this is the mechanism that turns one-off beats into arcs (the rejected pass that warms over weeks; the debt that comes due). Expired follow-ups die silently. The hint text is AI-authored, length-capped, and included in the eventual beat brief.
 
+At Phase 4, daily summaries receive the currently live follow-up hints relevant to that day. A summary may emphasize or foreshadow a specific future thread only when that thread has a persisted live follow-up; it cannot create story debt by prose alone because `daily_summary` has no effects. It may still describe uncertainty already present in the day's events, but must not promise that an unscheduled thread will recur.
+
+**Continuity acceptance scenario:** a resolution schedules a follow-up about a missing crate with an earliest and expiry day; the end-of-day summary can ground its closing hook in that persisted record; when eligible, the scheduler gives the thread its continuation bonus and eventually consumes it in a later beat (or expires it explicitly and silently). Crash/reopen at every boundary preserves the same hint, eligibility, and status.
+
 ## Decision beats and intervention windows
 
 - **Decision beats** pause the tick awaiting player free text (`08-PLAYER_ACTIONS.md`). The player may always explicitly _let it pass_ — inaction is a valid, consequential choice (narrated as such).
@@ -60,3 +64,7 @@ If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACT
 - Whether global events can also demand immediate decisions at MVP or are news-only until post-MVP.
 - Candidate weight formula details (slice tuning).
 - How many follow-ups may be live simultaneously (cap needed to avoid arc pileup — proposal: 5).
+
+## Resolved (dated)
+
+- 2026-08-08 — Daily-summary foreshadowing becomes mechanically grounded when the full follow-up scheduler lands in Phase 4: specific promised continuations must correspond to persisted live follow-ups, and eligible follow-ups must actually re-enter scheduling. Phase 1 summaries remain recap-only and cannot schedule work.

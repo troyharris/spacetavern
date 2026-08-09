@@ -6,9 +6,7 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 
 ### Design
 
-- [ ] Evening length: exactly how many ticks per evening, and what real-time session length are we targeting? (`02`) — current assumption: 8 ticks.
 - [ ] Should decision beats time out (auto-"let it pass" after N ticks) or wait indefinitely? (`08`)
-- [ ] Can the player change prices / order stock mid-evening, or between days only? (`02`, `06`) — current assumption: between days only.
 - [ ] Player transparency: can the player read colonist diaries, or only bio facts + relationship kinds? (mystery vs. information) (`05`, `12`)
 - [ ] Do global colony events demand immediate decisions at MVP, or are they news-only until post-MVP? (`07`)
 - [ ] Cap on simultaneously live follow-ups (proposal: 5). (`07`)
@@ -21,14 +19,11 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 
 - [ ] Structured output: explicit per-endpoint config vs. capability detection (leaning: explicit config). (`09`)
 - [ ] Streaming narration post-slice: worth it once beats stream token-by-token, or does polling stay good enough through MVP? (`09`, `11`)
-- [ ] JSON columns vs. relational columns final split (finalize at slice; bias: relational for hot sim queries). (`10`)
 - [ ] Shift schedules: modeled at MVP, or all colonists off-shift in the evening? (`03`)
 - [ ] Witness effects: how much is deterministic vs. effect-driven? (`03`)
 
 ### Tuning (expected to be resolved by slice/Phase-2 iteration, not debate)
 
-- [ ] Arrival-score formula and coefficients. (`03`)
-- [ ] Demand-curve shape. (`06`)
 - [ ] Memory importance-decay schedule. (`05`)
 - [ ] Candidate-weight formula for the scheduler. (`07`)
 
@@ -57,3 +52,13 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 - 2026-07-20 — `ai_log` stores full request/response JSON at slice (not template refs + variables) — a dated, deliberate call for this local single-player app, where the debugging/fixture-harvesting value outweighs the size cost. Noted in `10-DATA_MODEL.md`. Revisit if `ai_log` ever needs to be shared or exported.
 - 2026-07-20 — Golden journals stored in-repo (not regenerated) — the sim golden fixture (`src/sim/golden/evening-seed-1.json`) and the narrator's prompt-assembly snapshots (vitest `toMatchSnapshot`, `src/narrator/__snapshots__/`) both live in-repo, re-blessed deliberately. Noted in `13-TEST_STRATEGY.md`.
 - 2026-08-08 — AI is a required runtime dependency (ADR-0007). Runtime fallback models, template beat/resolution prose, deterministic daily-summary substitutes, and offline play are removed. Each task has one same-model retry; terminal failure preserves explicit player-retry state.
+- 2026-08-08 — Phase 1 closed on the eight-tick evening (16:00–24:00); see `02` and
+  `playtests/PHASE_1_CLOSEOUT.md`.
+- 2026-08-08 — Phase 1 finalized the generic persistence split: hot authoritative/query fields
+  are relational; bounded structured content and audit payloads use JSON. Phase 2 subsequently
+  applied that policy to the exact economy columns and migrations recorded in `10`.
+- 2026-08-08 — Phase 2 Step 0 accepted the between-days-only management flow; demand, arrival,
+  item-choice, accounting, payday, shove, and insolvency formulas and initial tuning; migrations
+  007–010 and the Phase 1 compatibility backfill; the typed journal/API/UI contracts; and five
+  measurable balance gates. These decisions are published in `02`, `03`, `04`, `06`, `09`, `10`,
+  `11`, `12`, and `13`; the accepted session plan is `PHASE_2_IMPLEMENTATION_PLAN.md`.

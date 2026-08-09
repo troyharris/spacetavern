@@ -6,17 +6,27 @@ Pillar P5: small numbers, legible economy. Every mechanism here should be explai
 
 ## The levers (colony level)
 
-| Lever             | Range    | Meaning                                                             |
-| ----------------- | -------- | ------------------------------------------------------------------- |
-| wage_index        | ~0.5–1.5 | multiplier on all colonist wages; the colony's health in one number |
-| supply_cost_index | ~0.5–2.0 | multiplier on the tavern's cost of goods (shipments, shortages)     |
+| Lever             | Range   | Meaning                                                             |
+| ----------------- | ------- | ------------------------------------------------------------------- |
+| wage_index        | 0.5–1.5 | multiplier on all colonist wages; the colony's health in one number |
+| supply_cost_index | 0.5–2.0 | multiplier on the tavern's cost of goods (shipments, shortages)     |
 
-Both drift slowly toward 1.0 and get shoved by global events ("the company cut hazard pay": wage_index −0.15 for 20 days; "supply ship delayed": supply_cost_index +0.4 until arrival). Shoves arrive as validated effects or authored event data — bounded, with decay/expiry.
+Both begin at 1.0 with no active shoves. A shove is
+`{id, index: wage | supply_cost, amount, startDay, decayDays}`, with
+`|amount| ≤ 0.3` and `decayDays` from 1 through 30. Its contribution is:
+
+`amount × clamp(1 - (day - startDay) / decayDays, 0, 1)`
+
+The effective index is `clamp(1 + sum(contributions), bounds)`, rounded to three decimal places.
+Applying a shove recomputes its named current-day index immediately; end-of-day removes expired
+shoves and calculates both indices for the next day. Phase 2 exposes `applyEconomyShove` only as a
+pure sim operation for reducer tests and the headless balance harness. It has no HTTP route, UI,
+beat seed, or playable AI permission; Phase 4 owns global events and their authority.
 
 ## Money flow (one loop)
 
 ```
-Company pays wages (wage_rate × wage_index, payday every 7 days)
+Company pays wages (round(wage_rate × 7 × wage_index), Days 7, 14, 21, ...)
   → colonist cash
   → drinks at the tavern (demand model)
   → tavern revenue
@@ -28,30 +38,100 @@ Money is conserved in the loop the player sees; the company and the supply chain
 
 ## Tavern operations (player-facing)
 
-- **Menu:** small fixed drink list at MVP (**assumption: 3 items** — e.g. cheap swill, standard lager, imported spirit) each with unit cost, player-set price, and stock count.
-- **Pricing:** player sets prices between days. Each drink has a reference price; demand responds to the ratio (see below).
-- **Stock:** restock orders placed between days arrive next morning (MVP; delays/shortages via events). Unfilled orders during shortages are an event hook, not a logistics sim.
-- **Upkeep:** flat daily cost (rent to the company, power, cleaning). Ensures doing nothing loses money slowly.
+- **Menu:** exactly three Phase 2 lines, ordered and initially tuned as follows. Authored/new-game
+  values live in `src/content/tuning.ts`; pure formula values live in `src/sim/tuning.ts`.
+
+  | Item                                | Order | Unit cost | Reference/start price | Starting stock |
+  | ----------------------------------- | ----: | --------: | --------------------: | -------------: |
+  | Cheap swill (`swill`)               |     0 |         2 |                     4 |             24 |
+  | Standard lager (`lager`)            |     1 |         3 |                     6 |             16 |
+  | Imported spirit (`imported_spirit`) |     2 |         6 |                    10 |              8 |
+
+- **Pricing:** the player replaces the full three-line plan between days only. Each price is a
+  whole number from 1 through 99 scrip. The reference price drives demand but is not player-editable.
+- **Stock:** pending restock is a whole number from 0 through 99 per line. A saved plan's quote uses
+  `effectiveUnitCost = max(1, round(unitCost × supplyCostIndex))`. `openDay` atomically charges that
+  quote, adds the stock, clears pending quantities, records the new day's restock spend, and opens
+  the evening. No economy update occurs between saving a plan and receiving it, so the quote cannot
+  change. Receipt may take tavern cash below zero; the normal close-day insolvency check owns the
+  consequence. Event-driven shipment delay remains future global-event work.
+- **Upkeep:** 18 scrip at each close. Starting tavern cash is 200 scrip and starting reputation is
+  zero. A new day's opening cash is the prior day's closing cash before that morning's restock.
 
 ## Demand model
 
-Per present colonist per tick:
+For each present colonist per tick, the sim first chooses one affordable posted item by deterministic
+weighted draw. Base weights by display order are cheap/standard/premium = `3/2/1`. Job modifiers
+are `+2 cheap` for haulers or welders, `+2 premium` for admins or med-techs, and `+2 standard` for
+botanists. Items costing more than the colonist's current cash have weight zero. Out-of-stock items
+remain eligible so shortages produce visible failed orders rather than silent substitutions. If no
+item is affordable, there is no choice or order roll.
 
-`P(order) = base_thirst(traits, mood, intoxication) × price_response(price/reference) × affordability(cash)`
+For the chosen item:
 
-- `price_response` is a simple downward curve; cheap prices boost volume but can attract over-intoxication beats; high prices suppress visits _and_ orders (feeds back into the arrival model, `03`).
-- Colonists pick menu items by trait and cash (haulers drink swill; the administrator orders the import).
-- Broke colonists don't order — they may still visit (and may ask for credit: an event hook, not a ledger feature at MVP).
+```text
+trait_term = +0.08 gregarious, +0.03 generous, +0.04 hot_headed,
+             +0.05 melancholy when mood < 0, -0.07 private, -0.03 stoic
+base_thirst = clamp(0.34 + mood / 500 + intoxication * 0.04 + trait_term, 0.08, 0.75)
+price_response = clamp(1.8 - 0.8 * (price / reference_price), 0.15, 1.40)
+affordability = cash < price ? 0 : clamp(cash / (4 * price), 0.25, 1.00)
+P(order) = clamp(base_thirst * price_response * affordability, 0, 0.90)
+```
+
+The Phase 1 sociability/mood arrival base remains:
+
+`existing_base = clamp((sociability / 100) × (1 + mood / 400), 0.02, 0.95)`
+
+Phase 2 adds one legible price/reputation/affordability path:
+
+```text
+menu_ratio = mean(price / reference_price for all three posted items)
+price_visit = clamp(1.4 - 0.4 * menu_ratio, 0.40, 1.20)
+reputation_visit = clamp(1 + reputation / 200, 0.50, 1.50)
+cash_visit = any posted item is affordable ? 1.00 : 0.35
+P(arrive) = clamp(existing_base * price_visit * reputation_visit * cash_visit, 0.02, 0.95)
+```
+
+Reputation affects arrivals only, not purchase probability. A successful stocked order transfers
+the exact posted price, decrements one stock, and adds the effective unit cost at consumption time
+to cost of goods. A successful attempt against empty stock transfers no cash, adds no intoxication,
+reduces reputation by one, and emits `stock_out`.
+
+## Daily accounting
+
+The immutable daily ledger records opening cash, sales revenue, drinks sold, cost of goods, restock
+spend, upkeep, other income, other expense, closing cash, both economy indices, and payday total.
+Cost of goods is the replacement cost of every unit consumed, including a free replacement. It is
+an informational margin line because stock was charged when received, not a second cash charge.
+
+`closing_cash = opening_cash + sales_revenue + other_income - restock_spend - upkeep - other_expense`
+
+`gross_margin = sales_revenue - cost_of_goods` is derived for display. Wages are an external
+company inflow to colonists and appear as `payday_total`; they do not enter the tavern cash identity.
 
 ## Bankruptcy (MVP game-over)
 
-- Tavern cash below zero at end-of-day starts **insolvency**: a grace period (**assumption: 3 days**) with in-fiction warnings (company notices, repossession threats — authored event content).
-- Cash still below zero when the grace period ends → the company revokes the license. Closing narration, run ends, game record marked finished.
+- Closing below zero on Day D with no active insolvency sets `insolvencySinceDay = D` and warns that
+  three full recovery days remain. Continued negative closes on D+1 and D+2 warn that two and one
+  days remain. A continued negative close on D+3 declares bankruptcy, finishes the game on Day D+3,
+  and uses an authored in-fiction license-revocation ending. Closing nonnegative before that check
+  clears insolvency and records recovery.
+- The bankruptcy check is deterministic and commits before the daily-summary AI call. Finished
+  games are closed and read-only but keep the final ledger, summary, journal, cast, and ending.
 - Anti-death-spiral tuning: upkeep is low relative to normal revenue; wage_index shoves are bounded and decay; the design target is that bankruptcy follows visible mistakes or ignored warnings, not silent doom. Validated by simulation harness tests (`13-TEST_STRATEGY.md`) running headless weeks of play across strategies.
 
 ## Event hooks into the economy
 
-Global events push levers (wage/supply indices), never edit the tavern's books directly. Tavern-scoped effects are small and clamped: `money_delta` (a colonist buys a round; breakage), `inventory_delta` (a cracked case), `reputation_delta`. A catastrophe-tier economy collapse is post-MVP.
+Global events eventually push levers (wage/supply indices), never edit the tavern's books directly.
+Phase 2's pure shove seam is harness-only. Tavern-scoped effects remain small and clamped:
+`money_delta` (a colonist buys a round; breakage), `inventory_delta` (a cracked case), and
+`reputation_delta`. Tavern money effects accumulate other income/expense. Negative inventory
+effects apply only the available units, never make stock negative, and record actual replacement
+cost without inventing revenue or cash movement. A catastrophe-tier economy collapse is post-MVP.
+
+### Acceptance scenario — a replacement on the house
+
+A colonist buys a drink, spills it, and the keeper offers a free replacement through a player-action resolution. If the replacement is available, the original sale remains the only revenue, while the replacement applies `inventory_delta: -1` and therefore adds one more unit to cost of goods sold. It does not apply a second sale or an offsetting cash charge. Relationship, mood, or reputation effects may accompany the gesture, but the inventory and ledger result is deterministic and must be covered by the Phase 2 integration and headless-economy tests.
 
 ## Scope tiers
 
@@ -61,14 +141,18 @@ Global events push levers (wage/supply indices), never edit the tavern's books d
 
 ## Assumptions
 
-- 3 menu items; 3-day insolvency grace; payday every 7 days; restock arrives next morning. All tunable data.
 - Colonist personal economies are wages-and-drinks only (no rent/food ledger for colonists — their other spending is implicit).
 
 ## Resolved (dated)
 
 - 2026-07-20 — Currency name: **scrip** (`GLOSSARY.md`; `CURRENCY_NAME` in `src/content/tuning.ts`). Denominations otherwise unspecified — whole-number amounts only so far.
+- 2026-08-08 — Phase 2 economy acceptance includes in-fiction giveaways and replacements: stock changes without invented revenue, and the extra unit remains legible in cost of goods sold. Captured from a Phase 1 playtest response offering a free replacement after a spill.
+- 2026-08-08 — Phase 2 fixes the three-line menu, whole-scrip costs, price/restock bounds,
+  demand and arrival formulas, starting values, daily ledger identity, seven-day paydays, bounded
+  shove decay, and the three-full-recovery-day insolvency rule above. Reputation influences visits
+  only. These are initial tuning data subject to evidence-driven revision at the Step 11 balance gate.
 
 ## Unresolved
 
-- Exact demand-curve shape and coefficients (slice tuning work).
-- Whether tavern reputation modifies demand directly or only via arrivals (leaning: arrivals only, single path — simpler to reason about).
+- None for the Phase 2 economy contract. Any tuning revision must be justified by the acceptance
+  harness and updated here before its asserted range changes.

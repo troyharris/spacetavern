@@ -1,6 +1,6 @@
 # 15 — Implementation Roadmap
 
-Status: Draft v0.1 (2026-07-19)
+Status: Active v0.3 (Phase 1 complete; Phase 2 in progress from 2026-08-08)
 
 Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
@@ -12,11 +12,17 @@ Scaffold the real architecture at minimum width: repo, TypeScript config, module
 
 ## Phase 1 — Vertical slice ("one good evening")
 
+**Status: Complete — 2026-08-08.** See `playtests/PHASE_1_CLOSEOUT.md` for the accepted
+human verdict, automated evidence, and disposition of the final playtest findings.
+
 Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, one narrated decision beat with the full contract and validation ladder, daily summary, terminal skin v0, required-AI retry workflows, canonical fixtures.
 
 **Exit:** slice exit criteria from `14` — including the human one: an evening is actually fun. **Decision gate:** playtest verdict here can send us back to redesign pacing/loop before any breadth is built.
 
 ## Phase 2 — The business (economy + stakes)
+
+**Status: In progress — Step 0 accepted 2026-08-08.** The contract and session boundaries are in
+`PHASE_2_IMPLEMENTATION_PLAN.md`; implementation starts at Step 1 and proceeds in order.
 
 Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays, wage/supply indices, between-days screen, ledger UI, insolvency → bankruptcy ending. Headless balance harness (layer 3) with anti-death-spiral runs.
 
@@ -62,6 +68,7 @@ Required-AI setup/error polish, AI-status chip, accessibility baseline, settings
 - Solo developer + AI coding agents; phases sized to be individually abandonable-and-resumable.
 - Playtesting recruits are informal (friends/online) until MVP.
 
-## Unresolved
+## Resolved (dated)
 
-- Whether Phase 2 and 3 could swap if slice playtests scream for more characters before more economy (kept sequential for now: stakes before breadth).
+- 2026-08-08 — Phase 1 playtests did not call for cast breadth before stakes. The documented
+  order stands: Phase 2 economy next, then Phase 3 cast and memory breadth.

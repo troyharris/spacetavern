@@ -21,19 +21,30 @@ Text-only at MVP (`decisions/ADR-0006-portraits-deferred.md`), styled as a 1980s
    - _Input bar_ (bottom): free-text field, always available; contextual prompt when a decision beat is pending ("> OKAFOR IS WAITING —").
    - _Advance control_: the hour key; shows clock (16:00 → 24:00) and beats-remaining subtly via pacing, never as a meter.
    - _Status strip_: date, tavern cash, stock warning glyphs, AI-status chip (retry-needed indicator per `11`).
-4. **End of day** — ledger (company-form styling) + AI summary (tavern-keeper's log page) + insolvency warnings.
-5. **Between days** — price setting, restock orders, then "open the tavern."
-6. **Personnel files** — roster; per colonist: stats the player may see, bio_facts, relationship kind toward player, portrait slot. (What's hidden is a design lever — see `05` unresolved.)
-7. **Settings** — endpoint/config status, per-task model display; minimal (anti-pillar: config sprawl).
+4. **End of day / between days** — completed AI summary and company-form ledger first, then any
+   insolvency warning, then the three-line price/restock plan and "Open Tavern." Each line shows
+   current stock, base and quoted unit cost, reference/current price, integer price and quantity
+   inputs, and a live line total; the form shows the full quoted order total. "Save Plan" persists
+   the complete plan before opening. Controls remain disabled while the summary is pending or a
+   save/open request is in flight, and input errors retain the player's edits.
+5. **Personnel files** — roster; per colonist: stats the player may see, bio_facts, relationship kind toward player, portrait slot. (What's hidden is a design lever — see `05` unresolved.)
+6. **Settings** — endpoint/config status, per-task model display; minimal (anti-pillar: config sprawl).
 
 ## Interaction principles
 
-- **One screen, one verb.** The Bar is about _tending_; management lives between days (`02` assumption). No modal pile-ups.
+- **One screen, one verb.** The Bar is about _tending_; management lives between days (`02`). No modal pile-ups.
 - **The log is the game.** Everything renders into the evening log in consistent voice; UI chrome never narrates.
 - **Typing is always safe.** The input bar never errors; anything typed gets an in-fiction response (`08`).
+- **Plain language, visibly.** When a decision beat is pending, the input bar says that the keeper may describe speech, action, or both and that no special format is required. Controls use “Respond,” not dialogue-only wording.
 - **Latency honesty:** sim results render instantly; pending narration shows an in-fiction beat ("The room holds its breath…") with the teletype starting when tokens arrive.
 - **Failure honesty:** AI errors are shown as system state, never disguised as story prose. The exact beat, response text, or closed day remains available behind a clear retry control.
 - **Keyboard-first:** advance on Enter/Space, input focus by default; fully mouse-usable too.
+- **Accounting stays legible:** the ledger distinguishes cost of goods (informational margin) from
+  restock cash spend, derives gross margin and total cash movement, and makes every opening-to-
+  closing scrip movement reconcilable. The evening status strip shows stock warnings.
+- **Finished means browsable:** bankruptcy replaces management/open controls with an authored
+  license-revocation ending. The final summary, ledger, log, and cast remain navigable; a failed
+  final summary keeps its retry control.
 
 ## Accessibility
 
@@ -55,3 +66,10 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
 - Font selection (licensing for bitmap fonts) and final palette values.
 - Teletype-by-default vs. instant-text-by-default (playtest).
 - How much colonist state the room panel reveals (interacts with `05` transparency question).
+
+## Resolved (dated)
+
+- 2026-08-08 — Phase 2 management is a between-days, single-screen flow: summary/ledger and
+  warnings lead into one complete three-line plan, Save Plan, then Open Tavern. It exposes exact
+  quotes and accounting distinctions, survives refresh, remains keyboard-first, and becomes
+  read-only ending/browsing UI after bankruptcy.

@@ -65,6 +65,22 @@ function stripCodeFences(raw: string): string {
   return fenceMatch ? fenceMatch[1]!.trim() : trimmed;
 }
 
+// One-shot beat resolutions must give control back to the tick loop, not counterfeit a second
+// response turn that the UI cannot accept (docs/08). This intentionally catches only explicit
+// invitations; questions inside colonist dialogue are not rejected wholesale.
+const OPEN_RESOLUTION_PATTERNS = [
+  /\bawaits? (?:your|the keeper(?:'s)?) (?:answer|reply|response)\b/i,
+  /\bwaits? (?:for|on) (?:your|the keeper(?:'s)?) (?:answer|reply|response)\b/i,
+  /\bwaits? to see what you (?:do|say)\b/i,
+  /\bwhat do you (?:do|say)\b/i,
+  /\bhow do you respond\b/i,
+  /\bthe choice is yours\b/i,
+];
+
+export function resolutionNarrationLeavesBeatOpen(narration: string): boolean {
+  return OPEN_RESOLUTION_PATTERNS.some((pattern) => pattern.test(narration));
+}
+
 /** Colonist ids that must exist (docs/09 rule: "referenced colonists exist"). PLAYER_ID always passes. */
 function mustExistRefs(effect: Effect): number[] {
   switch (effect.type) {
@@ -221,6 +237,21 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
     return {
       outcome: 'failed',
       report: { clamps, drops, failReason: 'stance is required for resolve_player_action' },
+    };
+  }
+
+  if (
+    ctx.task === 'resolve_player_action' &&
+    resolutionNarrationLeavesBeatOpen(envelope.narration)
+  ) {
+    return {
+      outcome: 'failed',
+      report: {
+        clamps,
+        drops,
+        failReason:
+          'resolution narration invites another player response; close the beat and return control to the tick loop',
+      },
     };
   }
 

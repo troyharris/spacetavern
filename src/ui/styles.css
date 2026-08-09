@@ -352,6 +352,11 @@ button.primary:disabled {
   letter-spacing: 0.03em;
 }
 
+.input-help {
+  color: #9dbca5;
+  font-size: 0.85rem;
+}
+
 .input-bar input {
   background: #0c1f13;
   border: 1px solid #33ff66;

@@ -98,6 +98,7 @@ describe('narrateBeat — prompt assembly (golden; review diffs before re-blessi
 
     const result = await narrateBeat(client, brief, [1], [1, 2]);
     expect(result.outcome).toBe('ok');
+    expect(capturedUser).toContain('The current price of cheap swill is exactly 4 scrip per pour.');
     expect(capturedSystem).toMatchSnapshot();
     expect(capturedUser).toMatchSnapshot();
   });
@@ -135,18 +136,24 @@ describe('resolvePlayerAction', () => {
   });
 
   it('succeeds and preserves stance on a valid response', async () => {
+    let systemPrompt = '';
     const client = createFixtureAiClient({
-      resolve_player_action: JSON.stringify({
-        narration: 'You wave off the complaint.',
-        stance: 'played',
-        effects: [],
-      }),
+      resolve_player_action: (request) => {
+        systemPrompt = request.system;
+        return JSON.stringify({
+          narration: 'You wave off the complaint.',
+          stance: 'played',
+          effects: [],
+        });
+      },
     });
     const result = await resolvePlayerAction(client, brief, 'I shrug.', [1], [1, 2]);
     expect(result.outcome).toBe('ok');
     if (result.outcome !== 'ok') throw new Error('expected ok');
     expect(result.stance).toBe('played');
     expect(result.narration).toBe('You wave off the complaint.');
+    expect(systemPrompt).toContain('only response turn for this beat');
+    expect(systemPrompt).toContain('invite a second response');
   });
 
   it('fails when the response is not valid JSON', async () => {
