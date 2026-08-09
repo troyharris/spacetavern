@@ -17,6 +17,7 @@ import { createRng } from '../sim/rng.js';
 import { runEndOfDay } from '../sim/endOfDay.js';
 import { runTick } from '../sim/tick.js';
 import type { SimState } from '../sim/types.js';
+import { insertDailyLedger } from '../store/dailyLedgerRepo.js';
 import {
   appendJournal,
   createGame,
@@ -89,7 +90,11 @@ export function createNewGame(
       seed,
       colonists: STARTER_CAST.map(colonistSeedToInput),
       player: { name: input.playerName, backstory: input.backstory },
-      tavern: { cash: STARTING_TAVERN_CASH, reputation: STARTING_TAVERN_REPUTATION },
+      tavern: {
+        cash: STARTING_TAVERN_CASH,
+        reputation: STARTING_TAVERN_REPUTATION,
+        openingCash: STARTING_TAVERN_CASH,
+      },
       menu: [{ key: DRINK_ITEM_KEY, name: DRINK_ITEM_NAME, price: DRINK_PRICE, stock: null }],
     });
     const createdPayload: JournalPayload = {
@@ -227,6 +232,10 @@ function renderDaySlice(db: Database.Database, gameId: number, day: number, seed
  * game marks `phase: 'closed'`. Schedules the next evening's beat while it's here (docs/07).
  */
 export interface CloseDayHooks {
+  /** Test-only rollback injection immediately before the immutable ledger insert. */
+  beforeLedgerPersistence?: () => void;
+  /** Test-only rollback injection immediately after the immutable ledger insert. */
+  afterLedgerPersistence?: () => void;
   /** Test-only crash injection after durable deterministic state, before the AI call. */
   afterPreparedCommit?: () => void;
   /** Test-only crash injection after the AI result, before final persistence. */
@@ -357,7 +366,6 @@ export async function closeDay(
   }
   if (snapshot.tick < TICKS_PER_EVENING) return { ok: false, reason: 'evening not over yet' };
 
-  const daySlice = renderDaySlice(db, gameId, snapshot.day, snapshot.seed);
   const simState = snapshotToSimState(snapshot);
   const rng = createRng(snapshot.seed, snapshot.rngPositions);
   const endOfDayResult = runEndOfDay(simState);
@@ -365,7 +373,6 @@ export async function closeDay(
     journalPayload.parse(entry),
   );
 
-  const request = { daySlice };
   const commit1 = db.transaction(() => {
     expireUnfiredBeat(db, gameId, snapshot.day, snapshot.tick);
     const newSnapshot = mergeStateIntoSnapshot(
@@ -384,13 +391,18 @@ export async function closeDay(
         payload,
       })),
     );
+    hooks.beforeLedgerPersistence?.();
+    insertDailyLedger(db, { gameId, ...endOfDayResult.ledger });
+    hooks.afterLedgerPersistence?.();
     scheduleNextBeat(db, gameId, endOfDayResult.state.day, rng);
     saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
     createPendingSummary(db, {
       gameId,
       day: snapshot.day,
       tick: snapshot.tick,
-      request,
+      // Build this only after the deterministic close rows exist, so the durable retry request
+      // contains the exact ledger facts that were committed alongside it.
+      request: { daySlice: renderDaySlice(db, gameId, snapshot.day, snapshot.seed) },
     });
   });
   commit1();

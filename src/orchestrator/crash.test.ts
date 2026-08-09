@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AiClient } from '../ai/client.js';
 import { createFixtureAiClient } from '../ai/index.js';
 import * as beatRepo from '../store/beatRepo.js';
+import { listDailyLedgers } from '../store/dailyLedgerRepo.js';
 import { openDb } from '../store/db.js';
 import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
 import { runMigrations } from '../store/migrations/index.js';
@@ -225,6 +226,28 @@ describe('durable end-of-day summary recovery', () => {
     return listJournal(db, gameId).filter((row) => row.type === 'day_summary').length;
   }
 
+  it.each(['beforeLedgerPersistence', 'afterLedgerPersistence'] as const)(
+    'rolls back the entire deterministic close when failure is injected at %s',
+    async (hook) => {
+      const { db, gameId } = await readyToClose();
+      const snapshotBefore = loadGame(db, gameId);
+      const journalBefore = listJournal(db, gameId);
+
+      await expect(
+        closeDay(db, gameId, autoClient(), {
+          [hook]: () => {
+            throw new Error(`injected ${hook}`);
+          },
+        }),
+      ).rejects.toThrow(`injected ${hook}`);
+
+      expect(loadGame(db, gameId)).toEqual(snapshotBefore);
+      expect(listJournal(db, gameId)).toEqual(journalBefore);
+      expect(listDailyLedgers(db, gameId)).toEqual([]);
+      expect(findPendingSummary(db, gameId)).toBeUndefined();
+    },
+  );
+
   it('startup resumes work persisted before the AI call and creates exactly one summary', async () => {
     const { db, gameId } = await readyToClose();
     await expect(
@@ -237,6 +260,10 @@ describe('durable end-of-day summary recovery', () => {
 
     expect(loadGame(db, gameId)?.phase).toBe('closed');
     expect(findPendingSummary(db, gameId)?.day).toBe(1);
+    expect(findPendingSummary(db, gameId)?.request.daySlice).toContain(
+      'Day 1 ledger: opening cash 200',
+    );
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(0);
 
     runStartupIntegrityCheck(db, gameId, autoClient());
@@ -245,6 +272,7 @@ describe('durable end-of-day summary recovery', () => {
     expect(summaryCount(db, gameId)).toBe(1);
 
     await closeDay(db, gameId, autoClient());
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(1);
   });
 
@@ -260,9 +288,11 @@ describe('durable end-of-day summary recovery', () => {
       'injected crash during summary AI',
     );
     expect(findPendingSummary(db, gameId)).toBeDefined();
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(0);
 
     await closeDay(db, gameId, autoClient());
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(1);
   });
 
@@ -276,10 +306,12 @@ describe('durable end-of-day summary recovery', () => {
       }),
     ).rejects.toThrow('injected crash before summary persistence');
     expect(findPendingSummary(db, gameId)).toBeDefined();
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(0);
 
     await closeDay(db, gameId, autoClient());
     await closeDay(db, gameId, autoClient());
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(1);
   });
 });

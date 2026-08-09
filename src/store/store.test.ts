@@ -6,6 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { createRng } from '../sim/rng.js';
 import { runTick } from '../sim/tick.js';
 import { snapshotToSimState } from '../orchestrator/stateMapping.js';
+import {
+  getDailyLedger,
+  insertDailyLedger,
+  listDailyLedgers,
+  type DailyLedgerRow,
+} from './dailyLedgerRepo.js';
 import { openDb } from './db.js';
 import {
   appendJournal,
@@ -23,6 +29,7 @@ import { migration003ColonistsCompositeKey } from './migrations/003-colonists-co
 import { migration004ColonistProfile } from './migrations/004-colonist-profile.js';
 import { migration005PendingDaySummaries } from './migrations/005-pending-day-summaries.js';
 import { migration006AiLogAttempts } from './migrations/006-ai-log-attempts.js';
+import { migration007EconomyFoundation } from './migrations/007-economy-foundation.js';
 
 const BASE_PLAYER = { name: 'Keeper', backstory: '' };
 const BASE_TAVERN = { cash: 200, reputation: 0 };
@@ -59,6 +66,20 @@ function migrateThroughPhase1(db: ReturnType<typeof openDb>): void {
   }
 }
 
+function migrateThroughEconomyFoundation(db: ReturnType<typeof openDb>): void {
+  migrateThroughPhase1(db);
+  const apply = db.transaction(() => {
+    migration007EconomyFoundation.up(db);
+    db.prepare('UPDATE games SET schema_version = ?').run(migration007EconomyFoundation.version);
+    db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+      migration007EconomyFoundation.version,
+      migration007EconomyFoundation.name,
+      '2026-08-08T00:00:00.000Z',
+    );
+  });
+  apply();
+}
+
 function colonistInput(
   overrides: Partial<ColonistInput> & Pick<ColonistInput, 'id' | 'name' | 'sociability'>,
 ): ColonistInput {
@@ -92,6 +113,7 @@ describe('migrations', () => {
       { version: 5, name: 'pending-day-summaries' },
       { version: 6, name: 'ai-log-attempts' },
       { version: 7, name: 'economy-foundation' },
+      { version: 8, name: 'daily-ledgers' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -215,6 +237,28 @@ describe('migrations', () => {
     expect(migrationRows).toEqual([{ version: 7 }]);
   });
 
+  it('rolls migration 008 back atomically on failure and applies cleanly afterward', () => {
+    const db = openDb(':memory:');
+    migrateThroughEconomyFoundation(db);
+    db.exec('CREATE TABLE daily_ledgers (collision INTEGER)');
+
+    expect(() => runMigrations(db)).toThrow(/daily_ledgers already exists/);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 8').get()).toBeUndefined();
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get('daily_ledgers_game_day_desc'),
+    ).toBeUndefined();
+
+    db.exec('DROP TABLE daily_ledgers');
+    runMigrations(db);
+    runMigrations(db);
+
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 8').all()).toEqual([
+      { version: 8 },
+    ]);
+  });
+
   it('migrates and round-trips a schema-6 null-stock game without touching durable history', () => {
     const db = openDb(':memory:');
     migrateThroughPhase1(db);
@@ -269,7 +313,7 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(7);
+    expect(snapshot.schemaVersion).toBe(8);
     expect(snapshot.rngPositions).toEqual({ arrivals: 4, purchases: 5, mood: 6, beats: 2 });
     expect(snapshot.menu[0]?.stock).toBeNull();
     expect(snapshot.tavern).toEqual({
@@ -331,6 +375,64 @@ describe('migrations', () => {
       journal: durableBefore.journal,
       pending: durableBefore.pending,
     });
+  });
+});
+
+describe('dailyLedgerRepo', () => {
+  function createdGame(db: ReturnType<typeof openDb>): number {
+    return createGame(db, {
+      name: 'Ledger Test',
+      seed: 1,
+      colonists: [colonistInput({ id: 1, name: 'Okafor', sociability: 90 })],
+      player: BASE_PLAYER,
+      tavern: BASE_TAVERN,
+      menu: BASE_MENU,
+    });
+  }
+
+  function ledger(gameId: number, day: number): DailyLedgerRow {
+    return {
+      gameId,
+      day,
+      openingCash: 200,
+      salesRevenue: 40,
+      drinksSold: 10,
+      costOfGoods: 12,
+      restockSpend: 7,
+      upkeep: 18,
+      otherIncome: 3,
+      otherExpense: 6,
+      closingCash: 212,
+      wageIndex: 0.875,
+      supplyCostIndex: 1.125,
+      paydayTotal: 54,
+    };
+  }
+
+  it('round-trips immutable ledgers in day order', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const gameId = createdGame(db);
+    const day2 = ledger(gameId, 2);
+    const day1 = { ...ledger(gameId, 1), closingCash: 219 };
+
+    insertDailyLedger(db, day2);
+    insertDailyLedger(db, day1);
+
+    expect(getDailyLedger(db, gameId, 1)).toEqual(day1);
+    expect(listDailyLedgers(db, gameId)).toEqual([day1, day2]);
+  });
+
+  it('rejects a second ledger for the same game and day', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const gameId = createdGame(db);
+    insertDailyLedger(db, ledger(gameId, 1));
+
+    expect(() => insertDailyLedger(db, ledger(gameId, 1))).toThrow(
+      /UNIQUE constraint failed: daily_ledgers.game_id, daily_ledgers.day/,
+    );
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
   });
 });
 

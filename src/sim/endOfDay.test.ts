@@ -41,8 +41,8 @@ function stateWith(overrides: Partial<SimState>): SimState {
       reputation: 0,
       revenueToday: 40,
       drinksToday: 10,
-      openingCash: 0,
-      costOfGoodsToday: 0,
+      openingCash: 200,
+      costOfGoodsToday: 12,
       restockSpendToday: 0,
       otherIncomeToday: 0,
       otherExpenseToday: 0,
@@ -96,24 +96,70 @@ describe('runEndOfDay', () => {
     expect(dmitri?.mood).toBe(-30); // -40 * 0.75
   });
 
-  it('rolls the day counter and resets daily tavern tallies', () => {
+  it('rolls the day counter and resets every daily tavern tally', () => {
     const result = runEndOfDay(stateWith({}));
     expect(result.state.day).toBe(2);
     expect(result.state.tick).toBe(0);
     expect(result.state.phase).toBe('closed');
     expect(result.state.tavern.revenueToday).toBe(0);
     expect(result.state.tavern.drinksToday).toBe(0);
+    expect(result.state.tavern.costOfGoodsToday).toBe(0);
+    expect(result.state.tavern.restockSpendToday).toBe(0);
+    expect(result.state.tavern.otherIncomeToday).toBe(0);
+    expect(result.state.tavern.otherExpenseToday).toBe(0);
     expect(result.state.tavern.cash).toBe(240); // carries over, only the daily tallies reset
+    expect(result.state.tavern.openingCash).toBe(240);
   });
 
-  it('emits a day_completed entry with the closing day tallies', () => {
+  it('returns and journals a complete immutable ledger closure', () => {
     const result = runEndOfDay(stateWith({}));
-    expect(result.entries).toContainEqual({
-      type: 'day_completed',
+    const ledger = {
       day: 1,
+      openingCash: 200,
+      salesRevenue: 40,
       drinksSold: 10,
-      revenue: 40,
-    });
+      costOfGoods: 12,
+      restockSpend: 0,
+      upkeep: 0,
+      otherIncome: 0,
+      otherExpense: 0,
+      closingCash: 240,
+      wageIndex: 1,
+      supplyCostIndex: 1,
+      paydayTotal: 0,
+    };
+    expect(result.ledger).toEqual(ledger);
+    expect(result.entries).toContainEqual({ type: 'day_ledger_closed', ...ledger });
+    expect(result.entries).toContainEqual({ type: 'upkeep_paid', day: 1, amount: 0 });
+  });
+
+  it('charges upkeep once and satisfies the cash accounting identity', () => {
+    const result = runEndOfDay(
+      stateWith({
+        tavern: {
+          ...stateWith({}).tavern,
+          cash: 230,
+          openingCash: 200,
+          revenueToday: 40,
+          restockSpendToday: 7,
+          otherIncomeToday: 3,
+          otherExpenseToday: 6,
+          upkeep: 18,
+        },
+      }),
+    );
+
+    expect(result.ledger.closingCash).toBe(212);
+    expect(result.ledger.closingCash).toBe(
+      result.ledger.openingCash +
+        result.ledger.salesRevenue +
+        result.ledger.otherIncome -
+        result.ledger.restockSpend -
+        result.ledger.upkeep -
+        result.ledger.otherExpense,
+    );
+    expect(result.state.tavern.cash).toBe(212);
+    expect(result.entries).toContainEqual({ type: 'upkeep_paid', day: 1, amount: 18 });
   });
 
   it('does not mutate the input state', () => {

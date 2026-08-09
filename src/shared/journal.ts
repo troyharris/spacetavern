@@ -42,6 +42,29 @@ export const dayCompletedPayload = z.object({
   revenue: z.number(),
 });
 
+export const upkeepPaidPayload = z.object({
+  type: z.literal('upkeep_paid'),
+  day: z.number().int().positive(),
+  amount: z.number().int().nonnegative(),
+});
+
+export const dayLedgerClosedPayload = z.object({
+  type: z.literal('day_ledger_closed'),
+  day: z.number().int().positive(),
+  openingCash: z.number().int(),
+  salesRevenue: z.number().int(),
+  drinksSold: z.number().int().nonnegative(),
+  costOfGoods: z.number().int().nonnegative(),
+  restockSpend: z.number().int().nonnegative(),
+  upkeep: z.number().int().nonnegative(),
+  otherIncome: z.number().int().nonnegative(),
+  otherExpense: z.number().int().nonnegative(),
+  closingCash: z.number().int(),
+  wageIndex: z.number(),
+  supplyCostIndex: z.number(),
+  paydayTotal: z.number().int().nonnegative(),
+});
+
 // Effect-contract journal entries (docs/09 validation ladder, Chunk 2). `beatId` is nullable/
 // optional because unprompted actions (post-slice) and future call sites may apply effects
 // outside a beat; the slice only ever populates it for beat resolutions.
@@ -156,6 +179,8 @@ export const journalPayload = z.discriminatedUnion('type', [
   colonistDepartedPayload,
   drinkOrderedPayload,
   dayCompletedPayload,
+  upkeepPaidPayload,
+  dayLedgerClosedPayload,
   effectAppliedPayload,
   effectRejectedPayload,
   validationClampedPayload,
@@ -179,6 +204,8 @@ export type ColonistArrivedPayload = z.infer<typeof colonistArrivedPayload>;
 export type ColonistDepartedPayload = z.infer<typeof colonistDepartedPayload>;
 export type DrinkOrderedPayload = z.infer<typeof drinkOrderedPayload>;
 export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
+export type UpkeepPaidPayload = z.infer<typeof upkeepPaidPayload>;
+export type DayLedgerClosedPayload = z.infer<typeof dayLedgerClosedPayload>;
 export type EffectAppliedPayload = z.infer<typeof effectAppliedPayload>;
 export type EffectRejectedPayload = z.infer<typeof effectRejectedPayload>;
 export type ValidationClampedPayload = z.infer<typeof validationClampedPayload>;

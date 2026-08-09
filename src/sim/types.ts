@@ -92,6 +92,23 @@ export interface SimEconomy {
   activeShoves: SimEconomyShove[];
 }
 
+/** Immutable accounting closure for one completed tavern day (docs/06, docs/10). */
+export interface SimDailyLedger {
+  day: number;
+  openingCash: number;
+  salesRevenue: number;
+  drinksSold: number;
+  costOfGoods: number;
+  restockSpend: number;
+  upkeep: number;
+  otherIncome: number;
+  otherExpense: number;
+  closingCash: number;
+  wageIndex: number;
+  supplyCostIndex: number;
+  paydayTotal: number;
+}
+
 export type SimPhase = 'evening' | 'closed';
 
 export interface SimState {
@@ -114,6 +131,8 @@ export type SimJournalEntry =
   | { type: 'colonist_departed'; colonistId: number; name: string }
   | { type: 'drink_ordered'; colonistId: number; name: string; item: string; price: number }
   | { type: 'day_completed'; day: number; drinksSold: number; revenue: number }
+  | { type: 'upkeep_paid'; day: number; amount: number }
+  | ({ type: 'day_ledger_closed' } & SimDailyLedger)
   | { type: 'effect_applied'; effect: SimEffect; effectsVersion: string }
   | {
       type: 'memory_added';
@@ -134,4 +153,8 @@ export type SimJournalEntry =
 export interface TickResult {
   state: SimState;
   entries: SimJournalEntry[];
+}
+
+export interface EndOfDayResult extends TickResult {
+  ledger: SimDailyLedger;
 }

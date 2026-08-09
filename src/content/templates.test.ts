@@ -43,4 +43,32 @@ describe('routine event presentation variety', () => {
     };
     expect(renderJournalLine(payload, ctx(4))).toBe(renderJournalLine(payload, ctx(4)));
   });
+
+  it('keeps legacy day_completed rows readable beside the complete ledger closure', () => {
+    expect(
+      renderJournalLine({ type: 'day_completed', day: 1, drinksSold: 4, revenue: 16 }, ctx(8)),
+    ).toContain('4 drinks poured, 16 scrip');
+
+    expect(
+      renderJournalLine(
+        {
+          type: 'day_ledger_closed',
+          day: 1,
+          openingCash: 200,
+          salesRevenue: 40,
+          drinksSold: 10,
+          costOfGoods: 12,
+          restockSpend: 7,
+          upkeep: 18,
+          otherIncome: 3,
+          otherExpense: 6,
+          closingCash: 212,
+          wageIndex: 1,
+          supplyCostIndex: 1,
+          paydayTotal: 0,
+        },
+        ctx(8),
+      ),
+    ).toContain('opening cash 200; sales 40 from 10 drinks');
+  });
 });

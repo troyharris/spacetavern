@@ -302,6 +302,8 @@ unchanged infinite-stock tick. No product-visible economy behavior has changed.
 
 ### Step 2 — Persist immutable daily ledgers with migration 008
 
+**Status: Complete — 2026-08-08.**
+
 **Owns:** `src/store/migrations/008-daily-ledgers.ts`, a narrow ledger repository,
 `src/sim/endOfDay.ts`, journal schemas/templates, `orchestrator.closeDay`, and store/orchestrator
 end-of-day tests.

@@ -55,6 +55,7 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'colonist_departed',
   'drink_ordered',
   'day_completed',
+  'day_ledger_closed',
   'beat_opened',
   'player_acted',
   'beat_resolved',

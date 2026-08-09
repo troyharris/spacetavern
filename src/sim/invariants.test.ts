@@ -93,7 +93,7 @@ function freshState(): SimState {
       reputation: 0,
       revenueToday: 0,
       drinksToday: 0,
-      openingCash: 0,
+      openingCash: 200,
       costOfGoodsToday: 0,
       restockSpendToday: 0,
       otherIncomeToday: 0,

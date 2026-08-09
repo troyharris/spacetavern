@@ -219,9 +219,24 @@
     "name": "Reyes"
   },
   {
-    "type": "day_completed",
+    "type": "upkeep_paid",
     "day": 1,
+    "amount": 0
+  },
+  {
+    "type": "day_ledger_closed",
+    "day": 1,
+    "openingCash": 200,
+    "salesRevenue": 28,
     "drinksSold": 7,
-    "revenue": 28
+    "costOfGoods": 0,
+    "restockSpend": 0,
+    "upkeep": 0,
+    "otherIncome": 0,
+    "otherExpense": 0,
+    "closingCash": 228,
+    "wageIndex": 1,
+    "supplyCostIndex": 1,
+    "paydayTotal": 0
   }
 ]

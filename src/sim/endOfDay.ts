@@ -1,15 +1,14 @@
-import type { SimJournalEntry, SimState, TickResult } from './types.js';
+import type { EndOfDayResult, SimDailyLedger, SimJournalEntry, SimState } from './types.js';
 import { END_OF_DAY_MOOD_RELAX, MOOD_MAX, MOOD_MIN } from './tuning.js';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// End-of-day pipeline (docs/03), slice scope: everyone present departs, intoxication resets,
-// mood relaxes toward neutral, the day rolls over. No upkeep/paydays/off-screen step at slice
-// (docs/03 slice tier) — those land in Phase 2/3. Purely deterministic; no RNG draws today
-// (an off-screen step that needs one is a later phase's addition, not this one's).
-export function runEndOfDay(state: SimState): TickResult {
+// End-of-day pipeline (docs/03). Step 2 activates the generic ledger/upkeep path while upkeep
+// remains zero for Phase 1-compatible worlds. Paydays, solvency, and index decay land in their
+// later Phase 2 steps. Purely deterministic; no RNG draws today.
+export function runEndOfDay(state: SimState): EndOfDayResult {
   const colonists = state.colonists.map((c) => ({ ...c }));
   const departureEntries: SimJournalEntry[] = [];
 
@@ -31,12 +30,29 @@ export function runEndOfDay(state: SimState): TickResult {
     );
   }
 
-  const dayCompletedEntry: SimJournalEntry = {
-    type: 'day_completed',
+  const closingCash = state.tavern.cash - state.tavern.upkeep;
+  const ledger: SimDailyLedger = {
     day: state.day,
+    openingCash: state.tavern.openingCash,
+    salesRevenue: state.tavern.revenueToday,
     drinksSold: state.tavern.drinksToday,
-    revenue: state.tavern.revenueToday,
+    costOfGoods: state.tavern.costOfGoodsToday,
+    restockSpend: state.tavern.restockSpendToday,
+    upkeep: state.tavern.upkeep,
+    otherIncome: state.tavern.otherIncomeToday,
+    otherExpense: state.tavern.otherExpenseToday,
+    closingCash,
+    wageIndex: state.economy.wageIndex,
+    supplyCostIndex: state.economy.supplyCostIndex,
+    paydayTotal: 0,
   };
+
+  const upkeepEntry: SimJournalEntry = {
+    type: 'upkeep_paid',
+    day: state.day,
+    amount: state.tavern.upkeep,
+  };
+  const ledgerEntry: SimJournalEntry = { type: 'day_ledger_closed', ...ledger };
 
   return {
     state: {
@@ -45,8 +61,19 @@ export function runEndOfDay(state: SimState): TickResult {
       tick: 0,
       phase: 'closed',
       colonists,
-      tavern: { ...state.tavern, revenueToday: 0, drinksToday: 0 },
+      tavern: {
+        ...state.tavern,
+        cash: closingCash,
+        openingCash: closingCash,
+        revenueToday: 0,
+        drinksToday: 0,
+        costOfGoodsToday: 0,
+        restockSpendToday: 0,
+        otherIncomeToday: 0,
+        otherExpenseToday: 0,
+      },
     },
-    entries: [...departureEntries, dayCompletedEntry],
+    entries: [...departureEntries, upkeepEntry, ledgerEntry],
+    ledger,
   };
 }

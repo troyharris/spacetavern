@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFixtureAiClient } from '../ai/index.js';
 import type { AiClient } from '../ai/client.js';
-import { listJournal } from '../store/gameRepo.js';
+import { getDailyLedger, listDailyLedgers } from '../store/dailyLedgerRepo.js';
+import { listJournal, loadGame } from '../store/gameRepo.js';
 import { openDb } from '../store/db.js';
 import { runMigrations } from '../store/migrations/index.js';
 import { advance, closeDay, ensureGame, openDay } from './orchestrator.js';
@@ -133,12 +134,23 @@ describe('closeDay / openDay', () => {
     expect(result).toEqual({ ok: false, reason: 'evening not over yet' });
   });
 
-  it('closes the day, journals a day_summary, and rolls the day counter', async () => {
+  it('atomically closes one ledger and gives its facts to the daily summary', async () => {
     const db = openDb(join(tmpDir, 'a.db'));
     runMigrations(db);
     const gameId = ensureGame(db);
-    const client = autoClient();
+    let summaryPrompt = '';
+    const client = createFixtureAiClient({
+      narrate_beat: () => JSON.stringify({ narration: 'Something happens.', effects: [] }),
+      resolve_player_action: () =>
+        JSON.stringify({ narration: 'The moment passes.', stance: 'played', effects: [] }),
+      daily_summary: (request) => {
+        summaryPrompt = request.user;
+        return JSON.stringify({ narration: 'A day at the Outpost Tavern.' });
+      },
+    });
     await runTicks(db, gameId, client, 8);
+
+    const beforeClose = loadGame(db, gameId)!;
 
     const result = await closeDay(db, gameId, client);
     expect(result).toEqual({ ok: true });
@@ -147,7 +159,44 @@ describe('closeDay / openDay', () => {
     const summary = journal.find((e) => e.type === 'day_summary');
     expect(summary).toBeDefined();
     expect((summary?.payload as { text: string }).text).toContain('Outpost Tavern');
-    expect(journal.some((e) => e.type === 'day_completed')).toBe(true);
+    expect(journal.filter((e) => e.type === 'day_ledger_closed')).toHaveLength(1);
+
+    const ledger = getDailyLedger(db, gameId, 1);
+    expect(ledger).toEqual({
+      gameId,
+      day: 1,
+      openingCash: 200,
+      salesRevenue: beforeClose.tavern.revenueToday,
+      drinksSold: beforeClose.tavern.drinksToday,
+      costOfGoods: 0,
+      restockSpend: 0,
+      upkeep: 0,
+      otherIncome: 0,
+      otherExpense: 0,
+      closingCash: beforeClose.tavern.cash,
+      wageIndex: 1,
+      supplyCostIndex: 1,
+      paydayTotal: 0,
+    });
+    expect(summaryPrompt).toContain(
+      `Day 1 ledger: opening cash 200; sales ${beforeClose.tavern.revenueToday}`,
+    );
+
+    expect(loadGame(db, gameId)?.tavern).toEqual(
+      expect.objectContaining({
+        openingCash: beforeClose.tavern.cash,
+        revenueToday: 0,
+        drinksToday: 0,
+        costOfGoodsToday: 0,
+        restockSpendToday: 0,
+        otherIncomeToday: 0,
+        otherExpenseToday: 0,
+      }),
+    );
+
+    expect(await closeDay(db, gameId, client)).toEqual({ ok: true });
+    expect(listDailyLedgers(db, gameId)).toHaveLength(1);
+    expect(listJournal(db, gameId).filter((e) => e.type === 'day_summary')).toHaveLength(1);
   });
 
   it('refuses to advance while the day is closed, and openDay reopens it', async () => {

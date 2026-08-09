@@ -118,6 +118,8 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return renderDrinkOrdered(payload, ctx);
     case 'day_completed':
       return `Day ${payload.day} closes out: ${payload.drinksSold} drinks poured, ${payload.revenue} ${CURRENCY_NAME} in the till.`;
+    case 'day_ledger_closed':
+      return `Day ${payload.day} ledger: opening cash ${payload.openingCash}; sales ${payload.salesRevenue} from ${payload.drinksSold} drinks; cost of goods ${payload.costOfGoods}; restock spend ${payload.restockSpend}; upkeep ${payload.upkeep}; other income ${payload.otherIncome}; other expense ${payload.otherExpense}; closing cash ${payload.closingCash}; wage index ${payload.wageIndex}; supply-cost index ${payload.supplyCostIndex}; payday total ${payload.paydayTotal} ${CURRENCY_NAME}.`;
     // Successful story prose is always AI-authored (docs/09).
     case 'beat_opened':
       return payload.narration;
@@ -143,6 +145,7 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'beat_created':
     case 'beat_expired':
     case 'ai_task_failed':
+    case 'upkeep_paid':
       return '';
   }
 }
