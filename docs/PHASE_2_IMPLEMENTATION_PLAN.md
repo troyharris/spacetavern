@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–9 complete; Step 10 is next
+Status: Accepted 2026-08-08; Steps 0–10 complete; Step 11 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -488,6 +488,8 @@ game and verify no active control remains.
 appears as finished in the games list, and remains fully readable but unplayable.
 
 ### Step 10 — Harden cross-boundary crash and migration compatibility
+
+**Status: Complete — 2026-12-08 (automated gates passed; no manual gate).**
 
 **Owns:** checked-in migration fixture corpus, migration tests, orchestrator crash tests, API
 integration tests, golden journals, and `10`/`13` documentation.

@@ -12,3 +12,4 @@ eval-results/
 # fixture is promoted into a real test file elsewhere in src/narrator/fixtures/)
 src/narrator/fixtures/harvested/
 config.json
+!src/store/fixtures/*.db

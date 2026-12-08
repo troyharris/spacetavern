@@ -40,7 +40,8 @@ A scripted player (random-ish policy + scripted free-text choices from a fixture
     for at least 245/250 seeds.
 - **Pacing runs:** beat-budget distribution over many evenings; spotlight rotation actually rotates.
 - **Persistence crash tests:** kill/reload mid-tick and mid-pending-beat; assert resumed state (the `10` transaction guarantees, actually exercised).
-- **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day.
+- **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day. Both prior-phase fixtures (`phase0.db`, `phase1.db`) also play, close, manage, reopen, and are force-finished (`fixtureCompat.test.ts`).
+- **Crash matrix (Phase 2 Step 10, `crashMatrix.test.ts`):** a state-driven script plays whole economic days; one injected failure per transaction seam (mid-tick sale, plan, open/restock receipt, close/ledger, payday, insolvency start, bankruptcy, summary before/after the AI call), then reopen-and-resume must equal an uninterrupted run, journals stay append-only, and ledgers/receipts/upkeep/wages/endings/summaries each occur at most once.
 
 ## Layer 4 — Live model evals (slow, costs money, run deliberately)
 
@@ -77,6 +78,7 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
 
 - 2026-07-20 — Crash coverage injects failures at the former tick/beat transaction seam and before/during/after daily-summary AI work. HTTP tests explicitly close idle/all connections and SQLite, and repeatedly start/stop listeners to guard against CI open handles.
 - 2026-08-08 — ADR-0007 replaces offline-degradation coverage with required-AI retry coverage. Fixture AI remains the network-free test double; it is not a playable runtime mode.
+- 2026-12-08 — Phase 2 Step 10 added the crash matrix and the Phase 1 migration fixture (see Layer 3 bullets above).
 - 2026-08-08 — Phase 2 fixes the five economy acceptance gates above. They are initial tuning
   targets, not permission to weaken a failing assertion; evidence for any proposed range change
   must be documented in `06` and here before the test changes.

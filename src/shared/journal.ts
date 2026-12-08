@@ -12,7 +12,9 @@ export const tickAdvancedPayload = z.object({
   type: z.literal('tick_advanced'),
   day: z.number().int().positive(),
   tick: z.number().int().nonnegative(),
-  rngPositions: z.record(z.string(), z.number().int().nonnegative()),
+  // Phase 0 rows predate this field (the journal is append-only and never rewritten), so legacy
+  // rows read back as an empty record. New rows always carry the real positions.
+  rngPositions: z.record(z.string(), z.number().int().nonnegative()).default({}),
 });
 
 export const colonistArrivedPayload = z.object({

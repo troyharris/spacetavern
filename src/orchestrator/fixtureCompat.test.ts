@@ -1,0 +1,211 @@
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AiClient } from '../ai/client.js';
+import { createFixtureAiClient } from '../ai/index.js';
+import { TICKS_PER_EVENING } from '../content/tuning.js';
+import { listDailyLedgers } from '../store/dailyLedgerRepo.js';
+import { openDb } from '../store/db.js';
+import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
+import { CURRENT_SCHEMA_VERSION, runMigrations } from '../store/migrations/index.js';
+import { findPendingSummary } from '../store/pendingSummaryRepo.js';
+import { getInFlightSummaryWork } from './inFlight.js';
+import { closeDay, openDay, runStartupIntegrityCheck, setManagementPlan } from './orchestrator.js';
+import { runTicks } from './testHelpers.js';
+
+// Step 10: both prior-phase fixture databases must migrate to the current schema without losing
+// history, RNG positions, or pending AI work, and then play, close, manage, reopen, and finish.
+
+let tmpDir: string;
+beforeEach(() => {
+  tmpDir = mkdtempSync(join(tmpdir(), 'space-tavern-compat-'));
+});
+afterEach(() => {
+  rmSync(tmpDir, { recursive: true, force: true });
+});
+
+function client(): AiClient {
+  return createFixtureAiClient({
+    narrate_beat: () => JSON.stringify({ narration: 'Something happens.', effects: [] }),
+    resolve_player_action: () =>
+      JSON.stringify({ narration: 'The moment passes.', stance: 'played', effects: [] }),
+    daily_summary: () => JSON.stringify({ narration: 'A day at the Outpost Tavern.' }),
+  });
+}
+
+const PLAN = [
+  { itemKey: 'swill', price: 5, restockQuantity: 2 },
+  { itemKey: 'lager', price: 7, restockQuantity: 1 },
+  { itemKey: 'imported_spirit', price: 12, restockQuantity: 1 },
+];
+
+function copyFixture(name: string): string {
+  const target = join(tmpDir, `${name}.db`);
+  copyFileSync(fileURLToPath(new URL(`../store/fixtures/${name}.db`, import.meta.url)), target);
+  return target;
+}
+
+function rawHistory(db: Database.Database, gameId: number) {
+  return {
+    rng: (
+      db.prepare('SELECT rng_positions_json AS j FROM games WHERE id = ?').get(gameId) as {
+        j: string;
+      }
+    ).j,
+    journal: db
+      .prepare(
+        'SELECT id, day, tick, type, payload_json FROM journal WHERE game_id = ? ORDER BY id',
+      )
+      .all(gameId),
+  };
+}
+
+function rawRows(db: Database.Database, table: string, gameId: number): unknown[] {
+  const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+  if (!exists) return [];
+  return db.prepare(`SELECT * FROM ${table} WHERE game_id = ? ORDER BY 1, 2`).all(gameId);
+}
+
+async function settleSummary(db: Database.Database, gameId: number): Promise<void> {
+  const work = getInFlightSummaryWork(db, gameId);
+  if (work) await work;
+}
+
+/** Finishes the current day (or resumes a pending summary), manages, then plays one more full day. */
+async function playFullDay(db: Database.Database, gameId: number): Promise<void> {
+  const ai = client();
+  const snap = loadGame(db, gameId)!;
+  if (snap.phase === 'evening') {
+    await runTicks(db, gameId, ai, TICKS_PER_EVENING - snap.tick);
+    expect((await closeDay(db, gameId, ai)).ok).toBe(true);
+  } else {
+    runStartupIntegrityCheck(db, gameId, ai);
+  }
+  await settleSummary(db, gameId);
+  expect(setManagementPlan(db, gameId, PLAN)).toEqual({ ok: true });
+  expect(openDay(db, gameId)).toEqual({ ok: true });
+  await runTicks(db, gameId, ai, TICKS_PER_EVENING);
+  expect((await closeDay(db, gameId, ai)).ok).toBe(true);
+  await settleSummary(db, gameId);
+}
+
+describe('Phase 0 fixture (schema 1) → current', () => {
+  it('migrates, preserves history/RNG, plays and closes a day, reopens, and can be finished', async () => {
+    const path = copyFixture('phase0');
+    let db = openDb(path);
+    const rawBefore = rawHistory(db, 7);
+    runMigrations(db);
+    expect(rawHistory(db, 7)).toEqual(rawBefore);
+    expect(loadGame(db, 7)!.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+
+    await playFullDay(db, 7);
+    const played = loadGame(db, 7)!;
+    expect(listDailyLedgers(db, 7)).toHaveLength(2);
+    expect(listJournal(db, 7).filter((r) => r.type === 'day_summary')).toHaveLength(2);
+
+    const journal = listJournal(db, 7);
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    expect(loadGame(db, 7)).toEqual(played);
+    expect(listJournal(db, 7)).toEqual(journal);
+    // The two seeded Phase 0 rows are still the first rows, unchanged and in order.
+    expect(
+      listJournal(db, 7)
+        .slice(0, 2)
+        .map((r) => r.id),
+    ).toEqual([11, 12]);
+
+    // Forced bankruptcy finishes it exactly once, without touching history.
+    const ai = client();
+    for (let i = 0; i < 6 && loadGame(db, 7)!.status !== 'finished'; i++) {
+      if (loadGame(db, 7)!.phase === 'closed') expect(openDay(db, 7)).toEqual({ ok: true });
+      const e = loadGame(db, 7)!;
+      saveSnapshot(db, { ...e, tick: TICKS_PER_EVENING, tavern: { ...e.tavern, cash: -500 } });
+      expect((await closeDay(db, 7, ai)).ok).toBe(true);
+      await settleSummary(db, 7);
+    }
+    expect(loadGame(db, 7)!.status).toBe('finished');
+    expect(listJournal(db, 7).filter((r) => r.type === 'bankruptcy_declared')).toHaveLength(1);
+    expect(listJournal(db, 7).slice(0, journal.length)).toEqual(journal);
+    db.close();
+  });
+});
+
+describe('Phase 1 fixture (schema 6: mid-evening game + closed/pending-summary game)', () => {
+  it('migrates preserving rows, RNG positions, beats, and the pending summary', () => {
+    const db = openDb(copyFixture('phase1'));
+    const snapshotOf = (id: number) => ({
+      history: rawHistory(db, id),
+      beats: rawRows(db, 'beats', id),
+      pending: rawRows(db, 'pending_day_summaries', id),
+      aiLog: rawRows(db, 'ai_log', id),
+    });
+    const before = [snapshotOf(1), snapshotOf(2)];
+    expect((db.prepare('SELECT MAX(version) AS v FROM migrations').get() as { v: number }).v).toBe(
+      6,
+    );
+    expect(before[1]!.pending).toHaveLength(1);
+    expect(before[0]!.beats.length).toBeGreaterThan(0);
+
+    runMigrations(db);
+    expect([snapshotOf(1), snapshotOf(2)]).toEqual(before);
+    for (const id of [1, 2]) {
+      const snap = loadGame(db, id)!;
+      expect(snap.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+      expect(snap.status).toBe('active');
+      expect(snap.finishedReason).toBeNull();
+      expect(snap.menu.map((m) => m.key)).toEqual(['swill', 'lager', 'imported_spirit']);
+    }
+    expect(loadGame(db, 1)!.phase).toBe('evening');
+    expect(loadGame(db, 1)!.tick).toBe(5);
+    expect(loadGame(db, 2)!.phase).toBe('closed');
+    db.close();
+  });
+
+  it('plays the mid-evening game through close, management, open, reopen, and a second day', async () => {
+    const path = copyFixture('phase1');
+    let db = openDb(path);
+    runMigrations(db);
+    const historyBefore = listJournal(db, 1);
+    await playFullDay(db, 1);
+    expect(listDailyLedgers(db, 1)).toHaveLength(2);
+    const played = loadGame(db, 1)!;
+    const journal = listJournal(db, 1);
+    expect(journal.slice(0, historyBefore.length)).toEqual(historyBefore);
+    expect(journal.filter((r) => r.type === 'day_summary')).toHaveLength(2);
+    expect(journal.filter((r) => r.type === 'restock_arrived')).toHaveLength(1);
+
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    expect(loadGame(db, 1)).toEqual(played);
+    expect(listJournal(db, 1)).toEqual(journal);
+    db.close();
+  });
+
+  it('resumes the pending summary exactly once, then manages and plays on', async () => {
+    const path = copyFixture('phase1');
+    let db = openDb(path);
+    runMigrations(db);
+    expect(findPendingSummary(db, 2)?.day).toBe(1);
+    expect(listDailyLedgers(db, 2)).toEqual([]); // closed before ledgers existed
+    const historyBefore = listJournal(db, 2);
+
+    await playFullDay(db, 2); // startup recovery → manage → open → play → close
+    expect(findPendingSummary(db, 2)).toBeUndefined();
+    const journal = listJournal(db, 2);
+    expect(journal.slice(0, historyBefore.length)).toEqual(historyBefore);
+    expect(journal.filter((r) => r.type === 'day_summary').map((r) => r.day)).toEqual([1, 2]);
+
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    runStartupIntegrityCheck(db, 2, client());
+    expect(listJournal(db, 2)).toEqual(journal);
+    db.close();
+  });
+});
