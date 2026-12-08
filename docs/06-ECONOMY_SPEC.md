@@ -151,6 +151,12 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   demand and arrival formulas, starting values, daily ledger identity, seven-day paydays, bounded
   shove decay, and the three-full-recovery-day insolvency rule above. Reputation influences visits
   only. These are initial tuning data subject to evidence-driven revision at the Step 11 balance gate.
+- 2026-12-07 — Step 7 pins the shove/payday edge semantics. `applyEconomyShove` requires
+  `startDay` to equal the current day (full strength that day, one decay step each close). Closing
+  Day D pays wages and writes the ledger at Day D's indices, then evaluates both indices at D+1 and
+  drops shoves whose contribution has reached zero. Wages go to every colonist with a `wageRate`,
+  present or not. `wages_paid` is emitted only on paydays; `economy_indices_updated` (its `day` is
+  the day the indices apply to) only when an index changes or a shove expires.
 - 2026-12-07 — Stock status is fixed as **out at 0, low at ≤ 5** units
   (`LOW_STOCK_THRESHOLD` in `src/sim/tuning.ts`; `stockStatus` in `src/sim/management.ts`). It is a
   display/warning rule only and does not change demand or stock-out behavior.

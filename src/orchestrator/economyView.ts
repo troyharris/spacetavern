@@ -1,3 +1,4 @@
+import { nextPaydayDay } from '../sim/economy.js';
 import { effectiveRestockUnitCost, stockStatus, type StockStatus } from '../sim/management.js';
 import type { GameSnapshot } from '../store/gameRepo.js';
 
@@ -32,4 +33,9 @@ export function describeMenu(snapshot: GameSnapshot): MenuLineDescription[] {
       restockUnitCost: effectiveRestockUnitCost(item, snapshot.economy.supplyCostIndex),
       stockStatus: stockStatus(item),
     }));
+}
+
+/** The first payday on or after the snapshot's current day (docs/06). */
+export function describeNextPayday(snapshot: GameSnapshot): number {
+  return nextPaydayDay(snapshot.day);
 }

@@ -107,6 +107,33 @@ export const dayLedgerClosedPayload = z.object({
   paydayTotal: z.number().int().nonnegative(),
 });
 
+export const wagesPaidPayload = z.object({
+  type: z.literal('wages_paid'),
+  day: z.number().int().positive(),
+  wageIndex: z.number(),
+  payments: z.array(
+    z.object({ colonistId: z.number().int(), amount: z.number().int().nonnegative() }),
+  ),
+  total: z.number().int().nonnegative(),
+});
+
+export const economyShoveAppliedPayload = z.object({
+  type: z.literal('economy_shove_applied'),
+  id: z.string().min(1),
+  index: z.enum(['wage', 'supply_cost']),
+  amount: z.number(),
+  startDay: z.number().int().positive(),
+  decayDays: z.number().int().positive(),
+});
+
+export const economyIndicesUpdatedPayload = z.object({
+  type: z.literal('economy_indices_updated'),
+  day: z.number().int().positive(),
+  wageIndex: z.number(),
+  supplyCostIndex: z.number(),
+  expiredShoveIds: z.array(z.string()),
+});
+
 // Effect-contract journal entries (docs/09 validation ladder, Chunk 2). `beatId` is nullable/
 // optional because unprompted actions (post-slice) and future call sites may apply effects
 // outside a beat; the slice only ever populates it for beat resolutions.
@@ -227,6 +254,9 @@ export const journalPayload = z.discriminatedUnion('type', [
   dayCompletedPayload,
   upkeepPaidPayload,
   dayLedgerClosedPayload,
+  wagesPaidPayload,
+  economyShoveAppliedPayload,
+  economyIndicesUpdatedPayload,
   effectAppliedPayload,
   effectRejectedPayload,
   validationClampedPayload,
@@ -254,6 +284,9 @@ export type MenuPricesSetPayload = z.infer<typeof menuPricesSetPayload>;
 export type RestockOrderSetPayload = z.infer<typeof restockOrderSetPayload>;
 export type RestockArrivedPayload = z.infer<typeof restockArrivedPayload>;
 export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
+export type WagesPaidPayload = z.infer<typeof wagesPaidPayload>;
+export type EconomyShoveAppliedPayload = z.infer<typeof economyShoveAppliedPayload>;
+export type EconomyIndicesUpdatedPayload = z.infer<typeof economyIndicesUpdatedPayload>;
 export type UpkeepPaidPayload = z.infer<typeof upkeepPaidPayload>;
 export type DayLedgerClosedPayload = z.infer<typeof dayLedgerClosedPayload>;
 export type EffectAppliedPayload = z.infer<typeof effectAppliedPayload>;

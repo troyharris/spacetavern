@@ -165,6 +165,21 @@ export type SimJournalEntry =
   | { type: 'day_opened'; day: number }
   | { type: 'upkeep_paid'; day: number; amount: number }
   | ({ type: 'day_ledger_closed' } & SimDailyLedger)
+  | {
+      type: 'wages_paid';
+      day: number;
+      wageIndex: number;
+      payments: { colonistId: number; amount: number }[];
+      total: number;
+    }
+  | ({ type: 'economy_shove_applied' } & SimEconomyShove)
+  | {
+      type: 'economy_indices_updated';
+      day: number;
+      wageIndex: number;
+      supplyCostIndex: number;
+      expiredShoveIds: string[];
+    }
   | { type: 'effect_applied'; effect: SimEffect; effectsVersion: string }
   | {
       type: 'memory_added';

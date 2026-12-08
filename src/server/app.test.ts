@@ -394,7 +394,7 @@ describe('between-days views', () => {
     const res = await getJson(`/api/games/${gameId}`);
     const view = getGameResponse.parse(res.body);
     expect(view.ledger).toBeNull();
-    expect(view.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1 });
+    expect(view.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, nextPaydayDay: 7 });
     expect(view.menu.map((m) => m.key)).toEqual(['swill', 'lager', 'imported_spirit']);
     expect(view.menu.map((m) => m.restockUnitCost)).toEqual([2, 3, 6]);
     expect(view.menu.every((m) => m.stockStatus === 'ok')).toBe(true);

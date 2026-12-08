@@ -75,6 +75,8 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 - 2026-08-08 — Phase 2 fixes payday and deterministic close ordering, finite-stock choice and
   stock-out behavior, and the price/reputation/affordability arrival path. Exact formulas and
   tuning are owned by `06`; persistence atomicity is owned by `10`.
+- 2026-12-07 — Step 7 activates paydays and index decay in the end-of-day pipeline (steps 3 and 5);
+  edge semantics are recorded in `06`.
 
 ## Unresolved
 

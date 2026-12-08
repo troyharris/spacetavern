@@ -81,3 +81,15 @@ export const PENDING_RESTOCK_MAX = 99;
 
 // Stock status (docs/06, docs/12 — decided 2026-12-07): out at 0, low at or below this count.
 export const LOW_STOCK_THRESHOLD = 5;
+
+// Economy indices, paydays, and the harness-only shove seam (docs/06). Index bounds are the
+// effective-index clamp; shove bounds validate applyEconomyShove input.
+export const PAYDAY_INTERVAL_DAYS = 7;
+export const WAGE_INDEX_MIN = 0.5;
+export const WAGE_INDEX_MAX = 1.5;
+export const SUPPLY_COST_INDEX_MIN = 0.5;
+export const SUPPLY_COST_INDEX_MAX = 2.0;
+export const SHOVE_MAX_MAGNITUDE = 0.3;
+export const SHOVE_MIN_DECAY_DAYS = 1;
+export const SHOVE_MAX_DECAY_DAYS = 30;
+export const INDEX_DECIMALS = 1000; // effective indices round to three decimal places

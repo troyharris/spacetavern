@@ -92,7 +92,11 @@ export const menuItemView = z.object({
   stockStatus: stockStatusView,
 });
 
-export const economyView = z.object({ wageIndex: z.number(), supplyCostIndex: z.number() });
+export const economyView = z.object({
+  wageIndex: z.number(),
+  supplyCostIndex: z.number(),
+  nextPaydayDay: z.number().int().positive(),
+});
 
 export const ledgerView = z.object({
   day: z.number().int(),

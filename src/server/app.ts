@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
 import { renderGlimpse } from '../content/glimpses.js';
 import { renderJournalLine } from '../content/templates.js';
-import { describeMenu } from '../orchestrator/economyView.js';
+import { describeMenu, describeNextPayday } from '../orchestrator/economyView.js';
 import {
   advance,
   closeDay,
@@ -245,6 +245,7 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
       economy: {
         wageIndex: snapshot.economy.wageIndex,
         supplyCostIndex: snapshot.economy.supplyCostIndex,
+        nextPaydayDay: describeNextPayday(snapshot),
       },
       ledger: findClosedLedger(db, gameId, snapshot),
     };
