@@ -16,6 +16,7 @@ import {
   resolveBeat,
   retryBeatNarration,
   runStartupIntegrityCheck,
+  setManagementPlan,
 } from '../orchestrator/orchestrator.js';
 import {
   advanceResponse,
@@ -23,6 +24,7 @@ import {
   errorResponse,
   getGameResponse,
   listGamesResponse,
+  managementRequest,
   newGameRequest,
   newGameResponse,
   okResponse,
@@ -55,6 +57,9 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'colonist_departed',
   'drink_ordered',
   'stock_out',
+  'menu_prices_set',
+  'restock_order_set',
+  'restock_arrived',
   'day_completed',
   'day_ledger_closed',
   'beat_opened',
@@ -316,6 +321,25 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
     const result = openDay(db, gameId);
     if (!result.ok) {
       res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.put('/api/games/:id/management', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const parsed = managementRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid management plan' }));
+      return;
+    }
+
+    const result = setManagementPlan(db, gameId, parsed.data.items);
+    if (!result.ok) {
+      const status = result.reason === 'invalid management plan' ? 400 : 409;
+      res.status(status).json(errorResponse.parse({ error: result.reason }));
       return;
     }
     res.json(okResponse.parse({ ok: true }));

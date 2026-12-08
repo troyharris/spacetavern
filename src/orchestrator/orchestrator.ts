@@ -14,13 +14,15 @@ import { dailySummary } from '../narrator/tasks.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { createRng } from '../sim/rng.js';
 import { runEndOfDay } from '../sim/endOfDay.js';
+import { openManagedDay, replaceManagementPlan } from '../sim/management.js';
 import { runTick } from '../sim/tick.js';
-import type { SimState } from '../sim/types.js';
+import type { SimManagementPlanLine, SimState } from '../sim/types.js';
 import { insertDailyLedger } from '../store/dailyLedgerRepo.js';
 import {
   appendJournal,
   createGame,
   findActiveGame,
+  getGameStatus,
   listGames as listGamesRepo,
   listJournalForDay,
   loadGame,
@@ -431,28 +433,95 @@ export async function closeDay(
 export function openDay(
   db: Database.Database,
   gameId: number,
+  hooks: ManagementPersistenceHooks = {},
 ): { ok: true } | { ok: false; reason: string } {
-  const snapshot = loadGame(db, gameId);
-  if (!snapshot) return { ok: false, reason: 'game not found' };
-  if (snapshot.phase !== 'closed') return { ok: false, reason: 'day is not closed' };
-  if (findPendingSummary(db, gameId)) {
-    return { ok: false, reason: 'daily summary is still awaiting AI' };
-  }
-
   const commit = db.transaction(() => {
-    saveSnapshot(db, { ...snapshot, phase: 'evening' });
-    appendJournal(db, gameId, [
-      {
+    const status = getGameStatus(db, gameId);
+    if (!status) return { ok: false as const, reason: 'game not found' };
+    if (status !== 'active') return { ok: false as const, reason: 'game is finished' };
+
+    const snapshot = loadGame(db, gameId)!;
+    if (snapshot.phase !== 'closed') {
+      return { ok: false as const, reason: 'day is not closed' };
+    }
+    if (getSummaryWork(db, gameId, snapshot.day - 1)?.status !== 'complete') {
+      return { ok: false as const, reason: 'daily summary is still awaiting AI' };
+    }
+
+    const result = openManagedDay(snapshotToSimState(snapshot));
+    if (!result.ok) {
+      return {
+        ok: false as const,
+        reason:
+          result.reason === 'non_finite_stock' ? 'menu stock is not finite' : 'day is not closed',
+      };
+    }
+    const payloads = result.entries.map((entry) => journalPayload.parse(entry));
+    hooks.beforeSnapshotPersistence?.();
+    saveSnapshot(db, mergeStateIntoSnapshot(snapshot, result.state, snapshot.rngPositions));
+    hooks.afterSnapshotPersistence?.();
+    appendJournal(
+      db,
+      gameId,
+      payloads.map((payload) => ({
         day: snapshot.day,
         tick: snapshot.tick,
-        type: 'day_opened',
-        payload: { type: 'day_opened', day: snapshot.day },
-      },
-    ]);
+        type: payload.type,
+        payload,
+      })),
+    );
+    return { ok: true as const };
   });
-  commit();
+  return commit();
+}
 
-  return { ok: true };
+export interface ManagementPersistenceHooks {
+  /** Test-only rollback injection immediately before snapshot persistence. */
+  beforeSnapshotPersistence?: () => void;
+  /** Test-only rollback injection immediately after snapshot persistence. */
+  afterSnapshotPersistence?: () => void;
+}
+
+export function setManagementPlan(
+  db: Database.Database,
+  gameId: number,
+  plan: readonly SimManagementPlanLine[],
+  hooks: ManagementPersistenceHooks = {},
+): { ok: true } | { ok: false; reason: string } {
+  const commit = db.transaction(() => {
+    const status = getGameStatus(db, gameId);
+    if (!status) return { ok: false as const, reason: 'game not found' };
+    if (status !== 'active') return { ok: false as const, reason: 'game is finished' };
+
+    const snapshot = loadGame(db, gameId)!;
+    if (snapshot.phase !== 'closed') {
+      return { ok: false as const, reason: 'day is not closed' };
+    }
+    if (getSummaryWork(db, gameId, snapshot.day - 1)?.status !== 'complete') {
+      return { ok: false as const, reason: 'daily summary is still awaiting AI' };
+    }
+
+    const result = replaceManagementPlan(snapshotToSimState(snapshot), plan);
+    if (!result.ok) return { ok: false as const, reason: 'invalid management plan' };
+    if (!result.changed) return { ok: true as const };
+
+    const payloads = result.entries.map((entry) => journalPayload.parse(entry));
+    hooks.beforeSnapshotPersistence?.();
+    saveSnapshot(db, mergeStateIntoSnapshot(snapshot, result.state, snapshot.rngPositions));
+    hooks.afterSnapshotPersistence?.();
+    appendJournal(
+      db,
+      gameId,
+      payloads.map((payload) => ({
+        day: snapshot.day,
+        tick: snapshot.tick,
+        type: payload.type,
+        payload,
+      })),
+    );
+    return { ok: true as const };
+  });
+  return commit();
 }
 
 /**

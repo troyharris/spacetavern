@@ -118,6 +118,10 @@ function renderStockOut(
     .replaceAll('{item}', payload.itemName);
 }
 
+function displayItemKey(itemKey: string): string {
+  return itemKey.replaceAll('_', ' ');
+}
+
 export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): string {
   switch (payload.type) {
     case 'game_created':
@@ -141,6 +145,24 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return renderDrinkOrdered(payload, ctx);
     case 'stock_out':
       return renderStockOut(payload, ctx);
+    case 'menu_prices_set':
+      return `Day ${payload.day} prices revised: ${payload.changes
+        .map((change) => `${displayItemKey(change.itemKey)} ${change.from} → ${change.to}`)
+        .join('; ')} ${CURRENCY_NAME}.`;
+    case 'restock_order_set': {
+      const ordered = payload.lines.filter((line) => line.quantity > 0);
+      if (ordered.length === 0) return `Day ${payload.day} supply order cleared.`;
+      return `Day ${payload.day} supply order set: ${ordered
+        .map(
+          (line) =>
+            `${line.quantity} ${displayItemKey(line.itemKey)} at ${line.unitCost} each (${line.total})`,
+        )
+        .join('; ')} ${CURRENCY_NAME}.`;
+    }
+    case 'restock_arrived':
+      return `Day ${payload.day} shipment received: ${payload.lines
+        .map((line) => `${line.quantity} ${displayItemKey(line.itemKey)}`)
+        .join('; ')}. ${payload.total} ${CURRENCY_NAME} paid.`;
     case 'day_completed':
       return `Day ${payload.day} closes out: ${payload.drinksSold} drinks poured, ${payload.revenue} ${CURRENCY_NAME} in the till.`;
     case 'day_ledger_closed':

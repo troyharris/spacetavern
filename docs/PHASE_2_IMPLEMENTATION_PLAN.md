@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–3 complete and Step 4 is next
+Status: Accepted 2026-08-08; Steps 0–4 complete and Step 5 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -347,6 +347,8 @@ null stock; three-line new games; prompt snapshots; golden journal diff.
 prices, exhausts a line without negative stock, and reloads with exact remaining stock.
 
 ### Step 4 — Implement between-days price and restock planning
+
+**Status: Complete — 2026-08-08.**
 
 **Owns:** a pure sim management reducer/action, orchestrator management method, game repository,
 shared API schemas, `PUT /management` server route, `openDay`, journal schemas/templates, and

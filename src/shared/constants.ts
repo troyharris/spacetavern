@@ -10,3 +10,10 @@ export const PLAYER_INPUT_MAX_CHARS = 500;
 // the "Advance Hour" control for "Close the tavern" (ui/ may only import shared/, docs/11) —
 // re-exported from content/tuning.ts as the canonical name domain code imports.
 export const TICKS_PER_EVENING = 8;
+
+// HTTP/UI mirrors of the authoritative sim management bounds (docs/06). The sim revalidates all
+// callers independently; these prevent malformed wire input from crossing the server boundary.
+export const MENU_PRICE_MIN = 1;
+export const MENU_PRICE_MAX = 99;
+export const PENDING_RESTOCK_MIN = 0;
+export const PENDING_RESTOCK_MAX = 99;

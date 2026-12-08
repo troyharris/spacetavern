@@ -71,3 +71,10 @@ export const ROMANCE_MAX = 100;
 export const REPUTATION_MIN = -100;
 export const REPUTATION_MAX = 100;
 export const BIO_FACTS_CAP = 8;
+
+// Between-days management bounds (docs/06). Mirrored at the shared HTTP boundary so malformed
+// requests fail early; these remain the sim-authoritative limits for pure reducer callers.
+export const MENU_PRICE_MIN = 1;
+export const MENU_PRICE_MAX = 99;
+export const PENDING_RESTOCK_MIN = 0;
+export const PENDING_RESTOCK_MAX = 99;

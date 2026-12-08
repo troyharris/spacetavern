@@ -100,4 +100,38 @@ describe('routine event presentation variety', () => {
       ),
     ).toContain('opening cash 200; sales 40 from 10 drinks');
   });
+
+  it('renders between-days plan and receipt records with their exact quotes', () => {
+    expect(
+      renderJournalLine(
+        {
+          type: 'menu_prices_set',
+          day: 2,
+          changes: [{ itemKey: 'imported_spirit', from: 10, to: 12 }],
+        },
+        ctx(0),
+      ),
+    ).toContain('imported spirit 10 → 12');
+    expect(
+      renderJournalLine(
+        {
+          type: 'restock_order_set',
+          day: 2,
+          lines: [{ itemKey: 'lager', quantity: 2, unitCost: 4, total: 8 }],
+        },
+        ctx(0),
+      ),
+    ).toContain('2 lager at 4 each (8)');
+    expect(
+      renderJournalLine(
+        {
+          type: 'restock_arrived',
+          day: 2,
+          lines: [{ itemKey: 'lager', quantity: 2, unitCost: 4, total: 8 }],
+          total: 8,
+        },
+        ctx(0),
+      ),
+    ).toContain('8 scrip paid');
+  });
 });

@@ -5,6 +5,7 @@ import { createFixtureAiClient } from '../ai/index.js';
 import { openDb } from '../store/db.js';
 import type Database from 'better-sqlite3';
 import { runMigrations } from '../store/migrations/index.js';
+import { listJournal, loadGame } from '../store/gameRepo.js';
 import { createApp } from './app.js';
 
 // End-to-end route tests via real HTTP against an ephemeral listener (supertest isn't in the
@@ -99,6 +100,15 @@ async function postJson(
 
 async function getJson(path: string): Promise<{ status: number; body: ApiBody }> {
   const res = await fetch(`${baseUrl}${path}`);
+  return { status: res.status, body: (await res.json()) as ApiBody };
+}
+
+async function putJson(path: string, body: unknown): Promise<{ status: number; body: ApiBody }> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
   return { status: res.status, body: (await res.json()) as ApiBody };
 }
 
@@ -290,10 +300,122 @@ describe('server routes — end-to-end via HTTP', () => {
     const preserved = await getJson(`/api/games/${gameId}`);
     expect(preserved.body.game?.phase).toBe('closed');
     expect(preserved.body.summary).toBeNull();
+    expect(
+      (await putJson(`/api/games/${gameId}/management`, { items: managementItems() })).body.error,
+    ).toBe('daily summary is still awaiting AI');
 
     failSummary = false;
     const retriedClose = await postJson(`/api/games/${gameId}/close-day`);
     expect(retriedClose.status).toBe(200);
     expect((await getJson(`/api/games/${gameId}`)).body.summary).toBeTruthy();
   }, 10000);
+
+  it('validates, persists, and idempotently applies complete management plans', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+
+    const wrongPhase = await putJson(`/api/games/${gameId}/management`, {
+      items: managementItems(),
+    });
+    expect(wrongPhase.status).toBe(409);
+    expect(wrongPhase.body.error).toBe('day is not closed');
+
+    await finishEveningOverHttp(gameId);
+    expect((await postJson(`/api/games/${gameId}/close-day`)).status).toBe(200);
+
+    const invalidBodies = [
+      { items: managementItems().slice(0, 2) },
+      { items: managementItems({ lager: { itemKey: 'swill' } }) },
+      { items: managementItems({ lager: { itemKey: 'water' } }) },
+      { items: managementItems({ swill: { price: 0 } }) },
+      { items: managementItems({ swill: { price: 100 } }) },
+      { items: managementItems({ swill: { restockQuantity: -1 } }) },
+      { items: managementItems({ swill: { restockQuantity: 100 } }) },
+      { items: managementItems(), unexpected: true },
+    ];
+    for (const body of invalidBodies) {
+      const result = await putJson(`/api/games/${gameId}/management`, body);
+      expect(result.status).toBe(400);
+      expect(result.body.error).toBe('invalid management plan');
+    }
+
+    const [first, simultaneousRepeat] = await Promise.all([
+      putJson(`/api/games/${gameId}/management`, { items: managementItems() }),
+      putJson(`/api/games/${gameId}/management`, { items: managementItems() }),
+    ]);
+    expect(first).toEqual({ status: 200, body: { ok: true } });
+    expect(simultaneousRepeat).toEqual({ status: 200, body: { ok: true } });
+    expect(
+      loadGame(db, gameId)?.menu.map((item) => [item.key, item.price, item.pendingRestock]),
+    ).toEqual([
+      ['swill', 5, 4],
+      ['lager', 7, 2],
+      ['imported_spirit', 12, 1],
+    ]);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'menu_prices_set')).toHaveLength(1);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'restock_order_set')).toHaveLength(
+      1,
+    );
+
+    const beforeOpen = loadGame(db, gameId)!;
+    const opens = await Promise.all([
+      postJson(`/api/games/${gameId}/open-day`),
+      postJson(`/api/games/${gameId}/open-day`),
+    ]);
+    expect(opens.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(loadGame(db, gameId)?.tavern.cash).toBe(beforeOpen.tavern.cash - 20);
+    expect(loadGame(db, gameId)?.tavern.restockSpendToday).toBe(20);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'restock_arrived')).toHaveLength(1);
+  }, 10000);
+
+  it('rejects management and opening for a finished closed game', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    await finishEveningOverHttp(gameId);
+    await postJson(`/api/games/${gameId}/close-day`);
+    db.prepare("UPDATE games SET status = 'finished' WHERE id = ?").run(gameId);
+
+    const managed = await putJson(`/api/games/${gameId}/management`, {
+      items: managementItems(),
+    });
+    expect(managed.status).toBe(409);
+    expect(managed.body.error).toBe('game is finished');
+    const opened = await postJson(`/api/games/${gameId}/open-day`);
+    expect(opened.status).toBe(409);
+    expect(opened.body.error).toBe('game is finished');
+  }, 10000);
 });
+
+interface ManagementLine {
+  itemKey: string;
+  price: number;
+  restockQuantity: number;
+}
+
+function managementItems(
+  overrides: Partial<Record<'swill' | 'lager' | 'imported_spirit', Partial<ManagementLine>>> = {},
+): ManagementLine[] {
+  return [
+    { itemKey: 'swill', price: 5, restockQuantity: 4, ...overrides.swill },
+    { itemKey: 'lager', price: 7, restockQuantity: 2, ...overrides.lager },
+    {
+      itemKey: 'imported_spirit',
+      price: 12,
+      restockQuantity: 1,
+      ...overrides.imported_spirit,
+    },
+  ];
+}
+
+async function finishEveningOverHttp(gameId: number): Promise<void> {
+  for (let ticksRun = 0; ticksRun < 8;) {
+    const result = await postJson(`/api/games/${gameId}/advance`);
+    if (result.status === 200) {
+      ticksRun++;
+      continue;
+    }
+    await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
+    await postJson(`/api/games/${gameId}/pass`);
+    await waitForBeatStatus(gameId, (status) => status === null);
+  }
+}

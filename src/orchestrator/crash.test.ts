@@ -18,6 +18,7 @@ import {
   getPendingBeat,
   openDay,
   runStartupIntegrityCheck,
+  setManagementPlan,
 } from './orchestrator.js';
 import { advanceAndSettle, resolveBeatAndSettle, runTicks } from './testHelpers.js';
 
@@ -313,5 +314,87 @@ describe('durable end-of-day summary recovery', () => {
     await closeDay(db, gameId, autoClient());
     expect(listDailyLedgers(db, gameId)).toHaveLength(1);
     expect(summaryCount(db, gameId)).toBe(1);
+  });
+});
+
+describe('between-days management crash safety', () => {
+  const plan = [
+    { itemKey: 'swill', price: 5, restockQuantity: 4 },
+    { itemKey: 'lager', price: 7, restockQuantity: 2 },
+    { itemKey: 'imported_spirit', price: 12, restockQuantity: 1 },
+  ];
+
+  async function readyForManagement(dbPath: string) {
+    const db = openDb(dbPath);
+    runMigrations(db);
+    const gameId = ensureGame(db);
+    const client = autoClient();
+    await runTicks(db, gameId, client, 8);
+    await closeDay(db, gameId, client);
+    return { db, gameId };
+  }
+
+  it.each(['beforeSnapshotPersistence', 'afterSnapshotPersistence'] as const)(
+    'rolls back an entire plan replacement when failure is injected at %s',
+    async (hook) => {
+      const { db, gameId } = await readyForManagement(join(tmpDir, `plan-${hook}.db`));
+      const before = loadGame(db, gameId);
+      const journalBefore = listJournal(db, gameId);
+
+      expect(() =>
+        setManagementPlan(db, gameId, plan, {
+          [hook]: () => {
+            throw new Error(`injected ${hook}`);
+          },
+        }),
+      ).toThrow(`injected ${hook}`);
+      expect(loadGame(db, gameId)).toEqual(before);
+      expect(listJournal(db, gameId)).toEqual(journalBefore);
+    },
+  );
+
+  it.each(['beforeSnapshotPersistence', 'afterSnapshotPersistence'] as const)(
+    'rolls back receipt and charge together when open failure is injected at %s',
+    async (hook) => {
+      const { db, gameId } = await readyForManagement(join(tmpDir, `open-${hook}.db`));
+      setManagementPlan(db, gameId, plan);
+      const before = loadGame(db, gameId);
+      const journalBefore = listJournal(db, gameId);
+
+      expect(() =>
+        openDay(db, gameId, {
+          [hook]: () => {
+            throw new Error(`injected ${hook}`);
+          },
+        }),
+      ).toThrow(`injected ${hook}`);
+      expect(loadGame(db, gameId)).toEqual(before);
+      expect(listJournal(db, gameId)).toEqual(journalBefore);
+    },
+  );
+
+  it('survives refresh with the exact plan and receives it exactly once across connections', async () => {
+    const dbPath = join(tmpDir, 'management-reopen.db');
+    const ready = await readyForManagement(dbPath);
+    let db = ready.db;
+    const gameId = ready.gameId;
+    expect(setManagementPlan(db, gameId, plan)).toEqual({ ok: true });
+    const cashBefore = loadGame(db, gameId)!.tavern.cash;
+    db.close();
+
+    db = openDb(dbPath);
+    runMigrations(db);
+    expect(
+      loadGame(db, gameId)?.menu.map((item) => [item.key, item.price, item.pendingRestock]),
+    ).toEqual([
+      ['swill', 5, 4],
+      ['lager', 7, 2],
+      ['imported_spirit', 12, 1],
+    ]);
+    expect(setManagementPlan(db, gameId, plan)).toEqual({ ok: true });
+    expect(openDay(db, gameId)).toEqual({ ok: true });
+    expect(openDay(db, gameId)).toEqual({ ok: false, reason: 'day is not closed' });
+    expect(loadGame(db, gameId)?.tavern.cash).toBe(cashBefore - 20);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'restock_arrived')).toHaveLength(1);
   });
 });

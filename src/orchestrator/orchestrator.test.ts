@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFixtureAiClient } from '../ai/index.js';
 import type { AiClient } from '../ai/client.js';
 import { getDailyLedger, listDailyLedgers } from '../store/dailyLedgerRepo.js';
-import { listJournal, loadGame } from '../store/gameRepo.js';
+import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
 import { openDb } from '../store/db.js';
 import { runMigrations } from '../store/migrations/index.js';
-import { advance, closeDay, ensureGame, openDay } from './orchestrator.js';
+import { advance, closeDay, ensureGame, openDay, setManagementPlan } from './orchestrator.js';
 import { advanceAndSettle, letItPassAndSettle, runTicks } from './testHelpers.js';
 
 let tmpDir: string;
@@ -255,3 +255,109 @@ describe('closeDay / openDay', () => {
 function journalHasType(db: ReturnType<typeof openDb>, gameId: number, type: string): boolean {
   return listJournal(db, gameId).some((e) => e.type === type);
 }
+
+function managementPlan() {
+  return [
+    { itemKey: 'swill', price: 5, restockQuantity: 4 },
+    { itemKey: 'lager', price: 7, restockQuantity: 2 },
+    { itemKey: 'imported_spirit', price: 12, restockQuantity: 1 },
+  ];
+}
+
+describe('between-days management', () => {
+  async function readyForManagement() {
+    const db = openDb(join(tmpDir, 'management.db'));
+    runMigrations(db);
+    const gameId = ensureGame(db);
+    const client = autoClient();
+    await runTicks(db, gameId, client, 8);
+    await closeDay(db, gameId, client);
+    return { db, gameId };
+  }
+
+  it('persists a complete replacement plan and makes repeated identical writes no-ops', async () => {
+    const { db, gameId } = await readyForManagement();
+    const snapshot = loadGame(db, gameId)!;
+    saveSnapshot(db, {
+      ...snapshot,
+      economy: { ...snapshot.economy, supplyCostIndex: 1.25 },
+    });
+
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({ ok: true });
+    expect(
+      loadGame(db, gameId)?.menu.map(({ key, price, pendingRestock }) => ({
+        key,
+        price,
+        pendingRestock,
+      })),
+    ).toEqual([
+      { key: 'swill', price: 5, pendingRestock: 4 },
+      { key: 'lager', price: 7, pendingRestock: 2 },
+      { key: 'imported_spirit', price: 12, pendingRestock: 1 },
+    ]);
+    const afterFirst = listJournal(db, gameId);
+    expect(afterFirst.filter((row) => row.type === 'menu_prices_set')).toHaveLength(1);
+    expect(afterFirst.filter((row) => row.type === 'restock_order_set')).toHaveLength(1);
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({ ok: true });
+    expect(listJournal(db, gameId)).toEqual(afterFirst);
+
+    const cashBefore = loadGame(db, gameId)!.tavern.cash;
+    expect(openDay(db, gameId)).toEqual({ ok: true });
+    const opened = loadGame(db, gameId)!;
+    expect(opened.tavern.cash).toBe(cashBefore - 28);
+    expect(opened.tavern.restockSpendToday).toBe(28);
+    expect(opened.menu.map(({ stock, pendingRestock }) => ({ stock, pendingRestock }))).toEqual([
+      { stock: snapshot.menu[0]!.stock! + 4, pendingRestock: 0 },
+      { stock: snapshot.menu[1]!.stock! + 2, pendingRestock: 0 },
+      { stock: snapshot.menu[2]!.stock! + 1, pendingRestock: 0 },
+    ]);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'restock_arrived')).toHaveLength(1);
+
+    expect(openDay(db, gameId)).toEqual({ ok: false, reason: 'day is not closed' });
+    expect(loadGame(db, gameId)?.tavern.cash).toBe(cashBefore - 28);
+    expect(listJournal(db, gameId).filter((row) => row.type === 'restock_arrived')).toHaveLength(1);
+  });
+
+  it('rejects invalid keys, the wrong phase, pending summary work, and finished games', async () => {
+    const db = openDb(join(tmpDir, 'management-rejections.db'));
+    runMigrations(db);
+    const gameId = ensureGame(db);
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({
+      ok: false,
+      reason: 'day is not closed',
+    });
+
+    const client = autoClient();
+    await runTicks(db, gameId, client, 8);
+    await expect(
+      closeDay(db, gameId, client, {
+        afterPreparedCommit: () => {
+          throw new Error('leave summary pending');
+        },
+      }),
+    ).rejects.toThrow('leave summary pending');
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({
+      ok: false,
+      reason: 'daily summary is still awaiting AI',
+    });
+    expect(openDay(db, gameId)).toEqual({
+      ok: false,
+      reason: 'daily summary is still awaiting AI',
+    });
+
+    await closeDay(db, gameId, client);
+    expect(
+      setManagementPlan(db, gameId, [
+        ...managementPlan().slice(0, 2),
+        { itemKey: 'water', price: 1, restockQuantity: 0 },
+      ]),
+    ).toEqual({ ok: false, reason: 'invalid management plan' });
+
+    db.prepare("UPDATE games SET status = 'finished' WHERE id = ?").run(gameId);
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({
+      ok: false,
+      reason: 'game is finished',
+    });
+    expect(openDay(db, gameId)).toEqual({ ok: false, reason: 'game is finished' });
+  });
+});

@@ -92,6 +92,7 @@ export interface PlayerRow {
 }
 
 export type GamePhase = 'evening' | 'closed';
+export type GameStatus = 'active' | 'finished';
 
 export interface GameSnapshot {
   id: number;
@@ -454,6 +455,16 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     },
     player: { name: playerRow.name, backstory: playerRow.backstory },
   };
+}
+
+export function getGameStatus(db: Database.Database, gameId: number): GameStatus | undefined {
+  const row = db.prepare('SELECT status FROM games WHERE id = ?').get(gameId) as
+    { status: string } | undefined;
+  if (!row) return undefined;
+  if (row.status !== 'active' && row.status !== 'finished') {
+    throw new Error(`getGameStatus: invalid status ${row.status} for game ${gameId}`);
+  }
+  return row.status;
 }
 
 export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): void {

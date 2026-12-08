@@ -124,6 +124,12 @@ export interface SimState {
 
 export type SimAction = { type: 'advance' };
 
+export interface SimManagementPlanLine {
+  itemKey: string;
+  price: number;
+  restockQuantity: number;
+}
+
 export type SimJournalEntry =
   | { type: 'game_created'; seed: number; name: string; playerName?: string }
   | { type: 'tick_advanced'; day: number; tick: number; rngPositions: Record<string, number> }
@@ -139,7 +145,24 @@ export type SimJournalEntry =
       unitCost?: number;
     }
   | { type: 'stock_out'; colonistId: number; name: string; item: string; itemName: string }
+  | {
+      type: 'menu_prices_set';
+      day: number;
+      changes: { itemKey: string; from: number; to: number }[];
+    }
+  | {
+      type: 'restock_order_set';
+      day: number;
+      lines: { itemKey: string; quantity: number; unitCost: number; total: number }[];
+    }
+  | {
+      type: 'restock_arrived';
+      day: number;
+      lines: { itemKey: string; quantity: number; unitCost: number; total: number }[];
+      total: number;
+    }
   | { type: 'day_completed'; day: number; drinksSold: number; revenue: number }
+  | { type: 'day_opened'; day: number }
   | { type: 'upkeep_paid'; day: number; amount: number }
   | ({ type: 'day_ledger_closed' } & SimDailyLedger)
   | { type: 'effect_applied'; effect: SimEffect; effectsVersion: string }

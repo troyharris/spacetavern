@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { PLAYER_INPUT_MAX_CHARS } from './constants.js';
+import {
+  MENU_PRICE_MAX,
+  MENU_PRICE_MIN,
+  PENDING_RESTOCK_MAX,
+  PENDING_RESTOCK_MIN,
+  PLAYER_INPUT_MAX_CHARS,
+} from './constants.js';
 
 // The slice API surface (docs/11: server has no game logic, translates + validates). Every
 // route's response is parsed against these schemas before it's sent, on both server and client
@@ -92,6 +98,22 @@ export const respondRequest = z.object({
   text: z.string().trim().min(1).max(PLAYER_INPUT_MAX_CHARS),
 });
 
+export const managementRequest = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            itemKey: z.string().trim().min(1),
+            price: z.number().int().min(MENU_PRICE_MIN).max(MENU_PRICE_MAX),
+            restockQuantity: z.number().int().min(PENDING_RESTOCK_MIN).max(PENDING_RESTOCK_MAX),
+          })
+          .strict(),
+      )
+      .length(3),
+  })
+  .strict();
+
 export const okResponse = z.object({ ok: z.literal(true) });
 
 export const errorResponse = z.object({ error: z.string() });
@@ -112,5 +134,6 @@ export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;
 export type BeatPollResponse = z.infer<typeof beatPollResponse>;
 export type RespondRequest = z.infer<typeof respondRequest>;
+export type ManagementRequest = z.infer<typeof managementRequest>;
 export type OkResponse = z.infer<typeof okResponse>;
 export type ErrorResponse = z.infer<typeof errorResponse>;

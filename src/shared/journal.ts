@@ -45,6 +45,38 @@ export const stockOutPayload = z.object({
   itemName: z.string(),
 });
 
+export const menuPricesSetPayload = z.object({
+  type: z.literal('menu_prices_set'),
+  day: z.number().int().positive(),
+  changes: z.array(
+    z.object({
+      itemKey: z.string(),
+      from: z.number().int(),
+      to: z.number().int(),
+    }),
+  ),
+});
+
+const restockLinePayload = z.object({
+  itemKey: z.string(),
+  quantity: z.number().int().nonnegative(),
+  unitCost: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+});
+
+export const restockOrderSetPayload = z.object({
+  type: z.literal('restock_order_set'),
+  day: z.number().int().positive(),
+  lines: z.array(restockLinePayload),
+});
+
+export const restockArrivedPayload = z.object({
+  type: z.literal('restock_arrived'),
+  day: z.number().int().positive(),
+  lines: z.array(restockLinePayload),
+  total: z.number().int().nonnegative(),
+});
+
 export const dayCompletedPayload = z.object({
   type: z.literal('day_completed'),
   day: z.number().int().positive(),
@@ -189,6 +221,9 @@ export const journalPayload = z.discriminatedUnion('type', [
   colonistDepartedPayload,
   drinkOrderedPayload,
   stockOutPayload,
+  menuPricesSetPayload,
+  restockOrderSetPayload,
+  restockArrivedPayload,
   dayCompletedPayload,
   upkeepPaidPayload,
   dayLedgerClosedPayload,
@@ -215,6 +250,9 @@ export type ColonistArrivedPayload = z.infer<typeof colonistArrivedPayload>;
 export type ColonistDepartedPayload = z.infer<typeof colonistDepartedPayload>;
 export type DrinkOrderedPayload = z.infer<typeof drinkOrderedPayload>;
 export type StockOutPayload = z.infer<typeof stockOutPayload>;
+export type MenuPricesSetPayload = z.infer<typeof menuPricesSetPayload>;
+export type RestockOrderSetPayload = z.infer<typeof restockOrderSetPayload>;
+export type RestockArrivedPayload = z.infer<typeof restockArrivedPayload>;
 export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
 export type UpkeepPaidPayload = z.infer<typeof upkeepPaidPayload>;
 export type DayLedgerClosedPayload = z.infer<typeof dayLedgerClosedPayload>;
