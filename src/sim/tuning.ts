@@ -78,3 +78,6 @@ export const MENU_PRICE_MIN = 1;
 export const MENU_PRICE_MAX = 99;
 export const PENDING_RESTOCK_MIN = 0;
 export const PENDING_RESTOCK_MAX = 99;
+
+// Stock status (docs/06, docs/12 — decided 2026-12-07): out at 0, low at or below this count.
+export const LOW_STOCK_THRESHOLD = 5;

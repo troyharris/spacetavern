@@ -77,16 +77,58 @@ export const gameView = z.object({
   aiStatus: aiStatusView,
 });
 
+export const stockStatusView = z.enum(['ok', 'low', 'out']);
+
+export const menuItemView = z.object({
+  key: z.string(),
+  name: z.string(),
+  displayOrder: z.number().int(),
+  unitCost: z.number().int(),
+  referencePrice: z.number().int(),
+  price: z.number().int(),
+  stock: z.number().int(),
+  pendingRestock: z.number().int(),
+  restockUnitCost: z.number().int(),
+  stockStatus: stockStatusView,
+});
+
+export const economyView = z.object({ wageIndex: z.number(), supplyCostIndex: z.number() });
+
+export const ledgerView = z.object({
+  day: z.number().int(),
+  openingCash: z.number().int(),
+  salesRevenue: z.number().int(),
+  drinksSold: z.number().int(),
+  costOfGoods: z.number().int(),
+  restockSpend: z.number().int(),
+  upkeep: z.number().int(),
+  otherIncome: z.number().int(),
+  otherExpense: z.number().int(),
+  closingCash: z.number().int(),
+  wageIndex: z.number(),
+  supplyCostIndex: z.number(),
+  paydayTotal: z.number().int(),
+  /** Derived: salesRevenue - costOfGoods. Informational; COGS was paid as restock. */
+  grossMargin: z.number().int(),
+  /** Derived: closingCash - openingCash. */
+  cashMovement: z.number().int(),
+});
+
 export const getGameResponse = z.object({
   game: gameView,
   colonists: z.array(colonistView),
   journal: z.array(journalLineView),
   pendingBeat: pendingBeatView.nullable(),
   summary: daySummaryView.nullable(),
+  menu: z.array(menuItemView),
+  economy: economyView,
+  /** The just-closed day's ledger while closed; null during the evening. */
+  ledger: ledgerView.nullable(),
 });
 
 export const advanceResponse = z.object({
   game: gameView,
+  menu: z.array(menuItemView),
   colonists: z.array(colonistView),
   journal: z.array(journalLineView),
   pendingBeat: pendingBeatView.nullable(),
@@ -129,6 +171,10 @@ export type ColonistView = z.infer<typeof colonistView>;
 export type JournalLineView = z.infer<typeof journalLineView>;
 export type PendingBeatView = z.infer<typeof pendingBeatView>;
 export type DaySummaryView = z.infer<typeof daySummaryView>;
+export type StockStatusView = z.infer<typeof stockStatusView>;
+export type MenuItemView = z.infer<typeof menuItemView>;
+export type EconomyView = z.infer<typeof economyView>;
+export type LedgerView = z.infer<typeof ledgerView>;
 export type GameView = z.infer<typeof gameView>;
 export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;

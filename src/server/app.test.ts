@@ -6,6 +6,7 @@ import { openDb } from '../store/db.js';
 import type Database from 'better-sqlite3';
 import { runMigrations } from '../store/migrations/index.js';
 import { listJournal, loadGame } from '../store/gameRepo.js';
+import { advanceResponse, getGameResponse } from '../shared/api.js';
 import { createApp } from './app.js';
 
 // End-to-end route tests via real HTTP against an ephemeral listener (supertest isn't in the
@@ -383,6 +384,92 @@ describe('server routes — end-to-end via HTTP', () => {
     const opened = await postJson(`/api/games/${gameId}/open-day`);
     expect(opened.status).toBe(409);
     expect(opened.body.error).toBe('game is finished');
+  }, 10000);
+});
+
+describe('between-days views', () => {
+  it('serves a parseable menu, economy and null ledger during the evening', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    const res = await getJson(`/api/games/${gameId}`);
+    const view = getGameResponse.parse(res.body);
+    expect(view.ledger).toBeNull();
+    expect(view.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1 });
+    expect(view.menu.map((m) => m.key)).toEqual(['swill', 'lager', 'imported_spirit']);
+    expect(view.menu.map((m) => m.restockUnitCost)).toEqual([2, 3, 6]);
+    expect(view.menu.every((m) => m.stockStatus === 'ok')).toBe(true);
+    expect(view.journal.some((l) => l.type === 'day_ledger_closed')).toBe(false);
+  });
+
+  it('quotes through the supply-cost index and reports stock status at the boundaries', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    db.prepare('UPDATE economy SET supply_cost_index = 1.5 WHERE game_id = ?').run(gameId);
+    const stocks: Record<string, number> = { swill: 0, lager: 5, imported_spirit: 6 };
+    for (const [key, stock] of Object.entries(stocks)) {
+      db.prepare('UPDATE menu_items SET stock = ? WHERE game_id = ? AND item_key = ?').run(
+        stock,
+        gameId,
+        key,
+      );
+    }
+    const view = getGameResponse.parse((await getJson(`/api/games/${gameId}`)).body);
+    expect(view.economy.supplyCostIndex).toBe(1.5);
+    expect(view.menu.map((m) => [m.key, m.restockUnitCost, m.stockStatus])).toEqual([
+      ['swill', 3, 'out'], // round(2 * 1.5)
+      ['lager', 5, 'low'], // round(4.5) = 5
+      ['imported_spirit', 9, 'ok'],
+    ]);
+  });
+
+  it('returns the menu with every advance so the status strip tracks sales', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    db.prepare('UPDATE menu_items SET stock = 3 WHERE game_id = ? AND item_key = ?').run(
+      gameId,
+      'swill',
+    );
+    const advanced = advanceResponse.parse((await postJson(`/api/games/${gameId}/advance`)).body);
+    const swill = advanced.menu.find((m) => m.key === 'swill')!;
+    expect(swill.stockStatus).toBe(swill.stock === 0 ? 'out' : 'low');
+    expect(swill.stock).toBeLessThanOrEqual(3);
+  });
+
+  it('serves a reconciled ledger when closed, and a saved plan survives a re-GET', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    await finishEveningOverHttp(gameId);
+    expect((await postJson(`/api/games/${gameId}/close-day`)).status).toBe(200);
+
+    const closed = getGameResponse.parse((await getJson(`/api/games/${gameId}`)).body);
+    const ledger = closed.ledger!;
+    expect(ledger.day).toBe(1);
+    expect(ledger.upkeep).toBe(18);
+    expect(ledger.grossMargin).toBe(ledger.salesRevenue - ledger.costOfGoods);
+    expect(ledger.cashMovement).toBe(ledger.closingCash - ledger.openingCash);
+    expect(ledger.closingCash).toBe(
+      ledger.openingCash +
+        ledger.salesRevenue +
+        ledger.otherIncome -
+        ledger.restockSpend -
+        ledger.upkeep -
+        ledger.otherExpense,
+    );
+    expect(closed.game.tavernCash).toBe(ledger.closingCash);
+    expect(closed.journal.some((l) => l.type === 'day_ledger_closed')).toBe(false);
+
+    const saved = await putJson(`/api/games/${gameId}/management`, { items: managementItems() });
+    expect(saved.status).toBe(200);
+    const again = getGameResponse.parse((await getJson(`/api/games/${gameId}`)).body);
+    expect(again.menu.map((m) => [m.key, m.price, m.pendingRestock])).toEqual([
+      ['swill', 5, 4],
+      ['lager', 7, 2],
+      ['imported_spirit', 12, 1],
+    ]);
+
+    expect((await postJson(`/api/games/${gameId}/open-day`)).status).toBe(200);
+    const opened = getGameResponse.parse((await getJson(`/api/games/${gameId}`)).body);
+    expect(opened.ledger).toBeNull();
   }, 10000);
 });
 

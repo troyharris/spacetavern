@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
 import { renderGlimpse } from '../content/glimpses.js';
 import { renderJournalLine } from '../content/templates.js';
+import { describeMenu } from '../orchestrator/economyView.js';
 import {
   advance,
   closeDay,
@@ -37,11 +38,13 @@ import {
   type GameView,
   type GetGameResponse,
   type JournalLineView,
+  type LedgerView,
   type ListGamesResponse,
   type PendingBeatView,
 } from '../shared/api.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { getLatestOutcome } from '../store/aiLog.js';
+import { getDailyLedger } from '../store/dailyLedgerRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
 import { listJournal, loadGame, type GameSnapshot } from '../store/gameRepo.js';
 
@@ -50,6 +53,8 @@ const uiDist = join(__dirname, '../ui');
 
 // Journal types that are actually narrative content (docs/09 unresolved: internal audit-trail
 // entries like effect_applied/validation_clamped are never surfaced to the player).
+// day_ledger_closed is deliberately excluded: the between-days ledger panel owns that data
+// (docs/12 §4), so the log would only repeat it as a dense line.
 const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'game_created',
   'tick_advanced',
@@ -61,7 +66,6 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'restock_order_set',
   'restock_arrived',
   'day_completed',
-  'day_ledger_closed',
   'beat_opened',
   'player_acted',
   'beat_resolved',
@@ -147,6 +151,33 @@ function findLatestDaySummary(
   return { day: targetDay, text: (match.payload as { text: string }).text };
 }
 
+function findClosedLedger(
+  db: Database.Database,
+  gameId: number,
+  snapshot: GameSnapshot,
+): LedgerView | null {
+  if (snapshot.phase !== 'closed') return null;
+  const row = getDailyLedger(db, gameId, snapshot.day - 1);
+  if (!row) return null;
+  return {
+    day: row.day,
+    openingCash: row.openingCash,
+    salesRevenue: row.salesRevenue,
+    drinksSold: row.drinksSold,
+    costOfGoods: row.costOfGoods,
+    restockSpend: row.restockSpend,
+    upkeep: row.upkeep,
+    otherIncome: row.otherIncome,
+    otherExpense: row.otherExpense,
+    closingCash: row.closingCash,
+    wageIndex: row.wageIndex,
+    supplyCostIndex: row.supplyCostIndex,
+    paydayTotal: row.paydayTotal,
+    grossMargin: row.salesRevenue - row.costOfGoods,
+    cashMovement: row.closingCash - row.openingCash,
+  };
+}
+
 function parseGameId(req: Request, res: Response): number | null {
   const gameId = Number(req.params['id']);
   if (!Number.isInteger(gameId)) {
@@ -210,6 +241,12 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
         .map((row) => toJournalView(row, snapshot.seed)),
       pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
       summary: findLatestDaySummary(db, gameId, snapshot),
+      menu: describeMenu(snapshot),
+      economy: {
+        wageIndex: snapshot.economy.wageIndex,
+        supplyCostIndex: snapshot.economy.supplyCostIndex,
+      },
+      ledger: findClosedLedger(db, gameId, snapshot),
     };
     res.json(getGameResponse.parse(response));
   });
@@ -232,6 +269,7 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
 
     const response: AdvanceResponse = {
       game: toGameView(snapshot, computeAiStatus(db, gameId)),
+      menu: describeMenu(snapshot),
       colonists: toColonistViews(snapshot),
       journal: result.entries
         .filter((entry): entry is typeof entry & { payload: JournalPayload } =>

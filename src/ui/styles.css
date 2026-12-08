@@ -444,3 +444,159 @@ button.primary:disabled {
     background: #000;
   }
 }
+
+/* ---------- between days: ledger + plan ---------- */
+
+.tavern-header {
+  flex-wrap: wrap;
+}
+
+.cash-chip,
+.stock-chip {
+  font-size: 0.75em;
+  padding: 0.15em 0.5em;
+  border: 1px solid currentColor;
+  letter-spacing: 0.05em;
+}
+
+.stock-chip--low,
+.stock-low {
+  color: #ffcc66;
+}
+
+.stock-chip--out,
+.stock-out {
+  color: #ff6b6b;
+}
+
+.between-days {
+  max-height: 65vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+/* Children keep their natural height; the panel scrolls instead of squeezing the plan table. */
+.between-days > * {
+  flex-shrink: 0;
+}
+
+/* "Chrome as fiction" (docs/12): a company-form ledger, typewritten on paper-dark stock. */
+.ledger-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+  border: 1px dashed #ffcc66;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.ledger-form > .hint,
+.ledger-form > .ledger-negative {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.ledger-table,
+.plan-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-table caption,
+.plan-table caption {
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.8rem;
+  color: #ffcc66;
+  padding-bottom: 0.35rem;
+}
+
+.ledger-table th,
+.ledger-table td,
+.plan-table th,
+.plan-table td {
+  padding: 0.25em 0.6em;
+  text-align: left;
+  font-weight: normal;
+  border-bottom: 1px dotted #5c4a1f;
+}
+
+.ledger-table td,
+.plan-table td {
+  text-align: right;
+}
+
+.ledger-total th,
+.ledger-total td {
+  border-top: 1px solid #ffcc66;
+  font-weight: bold;
+}
+
+.ledger-info {
+  opacity: 0.85;
+}
+
+.ledger-negative {
+  color: #ffcc66;
+}
+
+.plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+
+.plan-table input {
+  width: 5em;
+  background: #0c1f13;
+  border: 1px solid #33ff66;
+  color: #33ff66;
+  padding: 0.35em;
+  font: inherit;
+  text-align: right;
+}
+
+.plan-table input[aria-invalid='true'] {
+  border-color: #ff6b6b;
+}
+
+.plan-table input:focus-visible,
+.between-days button:focus-visible {
+  outline: 2px solid #ffcc66;
+  outline-offset: 2px;
+}
+
+.plan-table tfoot th {
+  text-align: right;
+}
+
+.field-error {
+  color: #ff6b6b;
+  font-size: 0.8em;
+}
+
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.plan-status {
+  color: #7fffb0;
+}
+
+@media (max-width: 900px) {
+  .tavern-main {
+    grid-template-columns: 1fr;
+  }
+
+  .plan-table th,
+  .plan-table td {
+    padding: 0.2em 0.35em;
+    font-size: 0.9rem;
+  }
+}

@@ -53,6 +53,16 @@ async function postJson<T>(url: string, body: unknown, schema: Schema<T>): Promi
   return schema.parse(await res.json());
 }
 
+async function putJson<T>(url: string, body: unknown, schema: Schema<T>): Promise<T> {
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await extractError(res));
+  return schema.parse(await res.json());
+}
+
 export function listGames(): Promise<ListGamesResponse> {
   return getJson('/api/games', listGamesResponse);
 }
@@ -95,4 +105,11 @@ export function closeDay(id: number): Promise<OkResponse> {
 
 export function openDay(id: number): Promise<OkResponse> {
   return postJson(`/api/games/${id}/open-day`, {}, okResponse);
+}
+
+export function saveManagementPlan(
+  id: number,
+  items: { itemKey: string; price: number; restockQuantity: number }[],
+): Promise<OkResponse> {
+  return putJson(`/api/games/${id}/management`, { items }, okResponse);
 }

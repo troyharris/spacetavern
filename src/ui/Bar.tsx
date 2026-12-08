@@ -8,7 +8,9 @@ import {
   pollBeat,
   respondToBeat,
   retryBeat,
+  saveManagementPlan,
 } from './api';
+import { BetweenDays, type PlanLine } from './BetweenDays';
 import type { GetGameResponse } from '../shared/api';
 import { TICKS_PER_EVENING } from '../shared/constants';
 
@@ -32,6 +34,7 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inputText, setInputText] = useState('');
+  const [planDirty, setPlanDirty] = useState(false);
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -88,9 +91,7 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
       // The response carries only this tick's new lines (docs/12: the log is the game) — append
       // rather than replace, or every advance would wipe the evening's history from view.
       setData((prev) =>
-        prev
-          ? { ...result, journal: [...prev.journal, ...result.journal], summary: prev.summary }
-          : { ...result, summary: null },
+        prev ? { ...prev, ...result, journal: [...prev.journal, ...result.journal] } : prev,
       );
     } catch (err) {
       setError(
@@ -177,6 +178,22 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
     }
   }
 
+  async function handleSavePlan(items: PlanLine[]): Promise<boolean> {
+    if (busy) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      await saveManagementPlan(gameId, items);
+      await refresh();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the plan.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const awaitingInput = data?.pendingBeat?.status === 'awaiting_input';
   const openingFailed = data?.pendingBeat?.status === 'opening_failed';
   const beatInFlight =
@@ -188,13 +205,19 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
-      const isTyping = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
-      if (isTyping || awaitingInput || beatInFlight || busy) return;
+      // Focused controls and the plan form own their own keys; the hotkey must not double-fire.
+      const ownsKeys =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'BUTTON' ||
+        target?.tagName === 'SELECT' ||
+        !!target?.closest?.('.plan-form');
+      if (ownsKeys || awaitingInput || beatInFlight || busy) return;
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         if (data?.game.phase === 'closed') {
-          if (data.summary) void handleOpenDay();
-          else void handleCloseDay();
+          if (!data.summary) void handleCloseDay();
+          else if (!planDirty) void handleOpenDay();
         } else if (eveningOver) void handleCloseDay();
         else void handleAdvance();
       }
@@ -215,6 +238,14 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
         </button>
         <span>{data.game.name}</span>
         <span>Day {data.game.day}</span>
+        <span className="cash-chip">Cash {data.game.tavernCash}</span>
+        {data.menu
+          .filter((m) => m.stockStatus !== 'ok')
+          .map((m) => (
+            <span key={m.key} className={`stock-chip stock-chip--${m.stockStatus}`}>
+              {m.stockStatus === 'out' ? `✕ ${m.name} out` : `◆ ${m.name} low (${m.stock})`}
+            </span>
+          ))}
         <span className={`ai-chip ai-chip--${data.game.aiStatus}`}>
           {aiStatusLabel(data.game.aiStatus)}
         </span>
@@ -243,25 +274,15 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
       </main>
 
       {data.game.phase === 'closed' && (
-        <section className="day-summary">
-          <h2>Ledger — Day {data.summary?.day ?? data.game.day - 1}</h2>
-          {data.summary ? (
-            <>
-              <p>{data.summary.text}</p>
-              <button className="primary" onClick={() => void handleOpenDay()} disabled={busy}>
-                {busy ? 'Opening…' : 'Open the Tavern'}
-              </button>
-            </>
-          ) : (
-            <>
-              <p>AI has not completed the keeper's daily log. The closed day is preserved.</p>
-              {error && <div className="error">{error}</div>}
-              <button className="primary" onClick={() => void handleCloseDay()} disabled={busy}>
-                {busy ? 'Retrying…' : 'Retry Daily Summary'}
-              </button>
-            </>
-          )}
-        </section>
+        <BetweenDays
+          data={data}
+          busy={busy}
+          error={error}
+          onSavePlan={handleSavePlan}
+          onOpenDay={() => void handleOpenDay()}
+          onRetrySummary={() => void handleCloseDay()}
+          onDirtyChange={setPlanDirty}
+        />
       )}
 
       {data.game.phase === 'evening' && (

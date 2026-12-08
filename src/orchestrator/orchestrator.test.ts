@@ -318,6 +318,29 @@ describe('between-days management', () => {
     expect(listJournal(db, gameId).filter((row) => row.type === 'restock_arrived')).toHaveLength(1);
   });
 
+  it('reconciles a two-day history with a restock between the days', async () => {
+    const { db, gameId } = await readyForManagement();
+    expect(setManagementPlan(db, gameId, managementPlan())).toEqual({ ok: true });
+    expect(openDay(db, gameId)).toEqual({ ok: true });
+    const arrival = listJournal(db, gameId).find((row) => row.type === 'restock_arrived')!;
+    const client = autoClient();
+    await runTicks(db, gameId, client, 8);
+    await closeDay(db, gameId, client);
+
+    const [day1, day2] = listDailyLedgers(db, gameId);
+    expect(listDailyLedgers(db, gameId)).toHaveLength(2);
+    expect(day1!.restockSpend).toBe(0);
+    expect(day2!.openingCash).toBe(day1!.closingCash);
+    expect(day2!.restockSpend).toBe((arrival.payload as { total: number }).total);
+    expect(day2!.upkeep).toBe(18);
+    for (const l of [day1!, day2!]) {
+      expect(l.closingCash).toBe(
+        l.openingCash + l.salesRevenue + l.otherIncome - l.restockSpend - l.upkeep - l.otherExpense,
+      );
+    }
+    expect(loadGame(db, gameId)!.tavern.cash).toBe(day2!.closingCash);
+  });
+
   it('rejects invalid keys, the wrong phase, pending summary work, and finished games', async () => {
     const db = openDb(join(tmpDir, 'management-rejections.db'));
     runMigrations(db);

@@ -151,6 +151,9 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   demand and arrival formulas, starting values, daily ledger identity, seven-day paydays, bounded
   shove decay, and the three-full-recovery-day insolvency rule above. Reputation influences visits
   only. These are initial tuning data subject to evidence-driven revision at the Step 11 balance gate.
+- 2026-12-07 — Stock status is fixed as **out at 0, low at ≤ 5** units
+  (`LOW_STOCK_THRESHOLD` in `src/sim/tuning.ts`; `stockStatus` in `src/sim/management.ts`). It is a
+  display/warning rule only and does not change demand or stock-out behavior.
 
 ## Unresolved
 

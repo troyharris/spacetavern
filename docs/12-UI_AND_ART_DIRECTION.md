@@ -73,3 +73,14 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
   warnings lead into one complete three-line plan, Save Plan, then Open Tavern. It exposes exact
   quotes and accounting distinctions, survives refresh, remains keyboard-first, and becomes
   read-only ending/browsing UI after bankruptcy.
+- 2026-12-07 — Stock warnings use text plus a glyph, never color alone: `◆ <drink> low (n)` at
+  stock ≤ 5 and `✕ <drink> out` at 0 (`LOW_STOCK_THRESHOLD`, see `06`). The status strip also shows
+  tavern cash.
+- 2026-12-07 — Between-days screen (Steps 5–6): AI summary, a company-form ledger (cash column
+  reconciling opening → closing cash; cost of goods and gross margin in a separate informational
+  block that says COGS was already paid as restock), an empty slot reserved for the Step 9
+  insolvency warning, then the plan table, Save Plan, Open the Tavern. Open is disabled while the
+  plan has unsaved edits. `day_ledger_closed` is **excluded** from the evening log
+  (`PLAYER_FACING_JOURNAL_TYPES`) because the ledger panel owns that data; the journal row and its
+  template remain for the audit trail and the summary brief. Space/Enter hotkeys ignore focused
+  buttons, selects, inputs and the plan form.

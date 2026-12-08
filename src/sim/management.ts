@@ -1,4 +1,5 @@
 import {
+  LOW_STOCK_THRESHOLD,
   MENU_PRICE_MAX,
   MENU_PRICE_MIN,
   PENDING_RESTOCK_MAX,
@@ -21,6 +22,14 @@ export type ManagementPlanResult =
 
 export type OpenManagedDayResult =
   (TickResult & { ok: true }) | { ok: false; reason: 'day_not_closed' | 'non_finite_stock' };
+
+export type StockStatus = 'ok' | 'low' | 'out';
+
+/** Out at 0 (or a legacy null), low at or below LOW_STOCK_THRESHOLD (docs/06). */
+export function stockStatus(item: Pick<SimMenuItem, 'stock'>): StockStatus {
+  if (item.stock === null || item.stock <= 0) return 'out';
+  return item.stock <= LOW_STOCK_THRESHOLD ? 'low' : 'ok';
+}
 
 /** The whole-scrip supply quote fixed by docs/06. */
 export function effectiveRestockUnitCost(item: SimMenuItem, supplyCostIndex: number): number {

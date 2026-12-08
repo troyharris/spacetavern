@@ -387,6 +387,7 @@ describe('migrations', () => {
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
     expect(snapshot.schemaVersion).toBe(9);
+    expect(snapshot.tavern.upkeep).toBe(18); // Phase 2 tuning activates for migrated games too
     expect(snapshot.rngPositions).toEqual({ arrivals: 4, purchases: 5, mood: 6, beats: 2 });
     expect(snapshot.menu).toEqual([
       {

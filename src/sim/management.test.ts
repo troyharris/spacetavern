@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveRestockUnitCost, openManagedDay, replaceManagementPlan } from './management.js';
+import {
+  effectiveRestockUnitCost,
+  openManagedDay,
+  replaceManagementPlan,
+  stockStatus,
+} from './management.js';
 import type { SimManagementPlanLine, SimState } from './types.js';
 
 function closedState(): SimState {
@@ -217,5 +222,18 @@ describe('openManagedDay', () => {
     const state = closedState();
     state.menu[0] = { ...state.menu[0]!, stock: null };
     expect(openManagedDay(state)).toEqual({ ok: false, reason: 'non_finite_stock' });
+  });
+});
+
+describe('stockStatus', () => {
+  it.each([
+    [0, 'out'],
+    [1, 'low'],
+    [5, 'low'],
+    [6, 'ok'],
+    [null, 'out'],
+    [-1, 'out'],
+  ] as const)('stock %s is %s', (stock, expected) => {
+    expect(stockStatus({ stock })).toBe(expected);
   });
 });

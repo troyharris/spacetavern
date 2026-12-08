@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–4 complete and Step 5 is next
+Status: Accepted 2026-08-08; Steps 0–6 complete; Step 7 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -372,6 +372,18 @@ plan, open Day 2, and observe exactly one charge and receipt.
 
 ### Step 5 — Build the between-days management UI
 
+**Status: Complete — 2026-12-07 (automated and manual gates passed).**
+
+**Handoff:** Steps 5 and 6 are implemented together per `PHASE_2_STEPS_5_6_HANDOFF.md` (2026-12-07).
+
+**Manual checks:** all passed, reported by the project owner on 2026-12-07 with a live AI endpoint:
+keyboard-only pass, browser refresh after Save Plan, two-day ledger reconciliation in the rendered
+UI, narrow desktop/tablet widths, and the live-AI playtest. The playtest found one layout defect
+(the plan table was squeezed to one visible row under the ledger), fixed the same day in
+`styles.css` by keeping the between-days children at natural height and scrolling the panel; the
+owner confirmed the fix. Automated coverage: server view/derivation/refresh tests, exact
+end-of-day ledgers, two-day orchestrator reconciliation.
+
 **Owns:** shared response views, `src/server/app.ts`, `src/ui/api.ts`, `src/ui/Bar.tsx` or a focused
 `BetweenDays` component, and `styles.css`.
 
@@ -391,6 +403,8 @@ error retention, narrow desktop/tablet layout, and refresh after Save Plan.
 the next day without using API tools or seeing a modal pile-up.
 
 ### Step 6 — Complete the accounting and end-of-day ledger UI
+
+**Status: Complete — 2026-12-07** (implemented with Step 5; see its handoff and manual-check note).
 
 **Owns:** end-of-day reducer, Phase 2 tuning activation for old/new games, ledger repository/API
 view, journal rendering, between-days UI, and sim/orchestrator/server/UI tests.
