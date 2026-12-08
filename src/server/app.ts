@@ -4,8 +4,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
 import { renderGlimpse } from '../content/glimpses.js';
-import { renderJournalLine } from '../content/templates.js';
-import { describeMenu, describeNextPayday } from '../orchestrator/economyView.js';
+import { renderEnding, renderJournalLine } from '../content/templates.js';
+import {
+  describeInsolvency,
+  describeMenu,
+  describeNextPayday,
+} from '../orchestrator/economyView.js';
 import {
   advance,
   closeDay,
@@ -35,6 +39,7 @@ import {
   type BeatPollResponse,
   type ColonistView,
   type DaySummaryView,
+  type EndingView,
   type GameView,
   type GetGameResponse,
   type JournalLineView,
@@ -72,6 +77,10 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'beat_resolution_failed',
   'day_summary',
   'day_opened',
+  'insolvency_started',
+  'insolvency_warning',
+  'solvency_restored',
+  'bankruptcy_declared',
 ]);
 
 function computeAiStatus(db: Database.Database, gameId: number): AiStatusView {
@@ -88,6 +97,9 @@ function toGameView(snapshot: GameSnapshot, aiStatus: AiStatusView): GameView {
     day: snapshot.day,
     tick: snapshot.tick,
     phase: snapshot.phase,
+    status: snapshot.status,
+    finishedReason: snapshot.finishedReason,
+    finishedDay: snapshot.finishedDay,
     tavernCash: snapshot.tavern.cash,
     aiStatus,
   };
@@ -178,6 +190,16 @@ function findClosedLedger(
   };
 }
 
+function toEndingView(snapshot: GameSnapshot): EndingView | null {
+  if (snapshot.status !== 'finished') return null;
+  if (snapshot.finishedReason === null || snapshot.finishedDay === null) return null;
+  return {
+    reason: snapshot.finishedReason,
+    day: snapshot.finishedDay,
+    text: renderEnding(snapshot.finishedReason, snapshot.finishedDay),
+  };
+}
+
 function parseGameId(req: Request, res: Response): number | null {
   const gameId = Number(req.params['id']);
   if (!Number.isInteger(gameId)) {
@@ -201,6 +223,7 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
         name: g.name,
         day: g.day,
         phase: g.phase,
+        status: g.status,
         playerName: g.playerName,
       })),
     };
@@ -248,6 +271,8 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
         nextPaydayDay: describeNextPayday(snapshot),
       },
       ledger: findClosedLedger(db, gameId, snapshot),
+      insolvency: describeInsolvency(snapshot),
+      ending: toEndingView(snapshot),
     };
     res.json(getGameResponse.parse(response));
   });

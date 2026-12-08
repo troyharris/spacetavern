@@ -164,6 +164,10 @@ export type SimJournalEntry =
   | { type: 'day_completed'; day: number; drinksSold: number; revenue: number }
   | { type: 'day_opened'; day: number }
   | { type: 'upkeep_paid'; day: number; amount: number }
+  | { type: 'insolvency_started'; day: number; cash: number; recoveryDays: number }
+  | { type: 'insolvency_warning'; day: number; cash: number; recoveryDays: number }
+  | { type: 'solvency_restored'; day: number; cash: number }
+  | { type: 'bankruptcy_declared'; day: number; cash: number; insolvencySinceDay: number }
   | ({ type: 'day_ledger_closed' } & SimDailyLedger)
   | {
       type: 'wages_paid';
@@ -211,6 +215,14 @@ export interface TickResult {
   entries: SimJournalEntry[];
 }
 
+/** A game-ending outcome decided by the deterministic close (docs/06). */
+export interface SimEnding {
+  reason: 'bankruptcy';
+  /** The day whose close declared it (the closed day, not the following day). */
+  day: number;
+}
+
 export interface EndOfDayResult extends TickResult {
   ledger: SimDailyLedger;
+  ending: SimEnding | null;
 }

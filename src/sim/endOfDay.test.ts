@@ -268,3 +268,89 @@ describe('runEndOfDay', () => {
     });
   });
 });
+
+describe('insolvency timeline (docs/06)', () => {
+  function closeWith(cash: number, since: number | null, day = 1) {
+    const base = stateWith({ day });
+    return runEndOfDay({
+      ...base,
+      tavern: { ...base.tavern, cash, upkeep: 0, insolvencySinceDay: since },
+    });
+  }
+
+  it('treats exactly zero closing cash as solvent', () => {
+    const result = closeWith(0, null);
+    expect(result.ledger.closingCash).toBe(0);
+    expect(result.state.tavern.insolvencySinceDay).toBeNull();
+    expect(result.ending).toBeNull();
+    expect(result.entries.some((e) => e.type.startsWith('insolvency'))).toBe(false);
+  });
+
+  it('starts insolvency on the first negative close with three recovery days', () => {
+    const result = closeWith(-1, null, 5);
+    expect(result.state.tavern.insolvencySinceDay).toBe(5);
+    expect(result.ending).toBeNull();
+    expect(result.entries).toContainEqual({
+      type: 'insolvency_started',
+      day: 5,
+      cash: -1,
+      recoveryDays: 3,
+    });
+  });
+
+  it.each([
+    [6, 2],
+    [7, 1],
+  ])('warns on Day %i with %i recovery days remaining', (day, remaining) => {
+    const result = closeWith(-10, 5, day);
+    expect(result.state.tavern.insolvencySinceDay).toBe(5);
+    expect(result.ending).toBeNull();
+    expect(result.entries).toContainEqual({
+      type: 'insolvency_warning',
+      day,
+      cash: -10,
+      recoveryDays: remaining,
+    });
+  });
+
+  it('recovers on the last allowed day (D+2) with a nonnegative close', () => {
+    const result = closeWith(0, 5, 7);
+    expect(result.state.tavern.insolvencySinceDay).toBeNull();
+    expect(result.ending).toBeNull();
+    expect(result.entries).toContainEqual({ type: 'solvency_restored', day: 7, cash: 0 });
+  });
+
+  it('declares bankruptcy only on D+3 and finishes on that closed day', () => {
+    const result = closeWith(-3, 5, 8);
+    expect(result.ending).toEqual({ reason: 'bankruptcy', day: 8 });
+    expect(result.state.phase).toBe('closed');
+    expect(result.state.day).toBe(9);
+    expect(result.entries).toContainEqual({
+      type: 'bankruptcy_declared',
+      day: 8,
+      cash: -3,
+      insolvencySinceDay: 5,
+    });
+  });
+
+  it('a nonnegative close on D+3 recovers instead of bankrupting', () => {
+    const result = closeWith(0, 5, 8);
+    expect(result.ending).toBeNull();
+    expect(result.entries.map((e) => e.type)).toContain('solvency_restored');
+  });
+
+  it('evaluates solvency after upkeep', () => {
+    const base = stateWith({});
+    const result = runEndOfDay({ ...base, tavern: { ...base.tavern, cash: 10, upkeep: 18 } });
+    expect(result.ledger.closingCash).toBe(-8);
+    expect(result.state.tavern.insolvencySinceDay).toBe(1);
+  });
+
+  it('does not mutate its input', () => {
+    const base = stateWith({});
+    const input = { ...base, tavern: { ...base.tavern, cash: -5 } };
+    const before = JSON.stringify(input);
+    runEndOfDay(input);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+});

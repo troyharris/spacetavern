@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–8 complete; Step 9 is next
+Status: Accepted 2026-08-08; Steps 0–9 complete; Step 10 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -464,6 +464,8 @@ change, then `npm run ci`. Live evals are not required because task schemas do n
 COGS, and audit journal without a phantom second sale.
 
 ### Step 9 — Add insolvency, warnings, bankruptcy, and migration 010
+
+**Status: Complete — 2026-12-08 (automated and manual gates passed; manual finished-game browse reported passing by the keeper).**
 
 **Owns:** `010-game-endings`, end-of-day reducer, snapshot/store status fields, orchestrator mutation
 guards/scheduling, authored ending template, API views/routes, games list and finished-game UI, and

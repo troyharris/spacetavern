@@ -123,6 +123,41 @@ function Ledger({ ledger, day }: { ledger: LedgerView | null; day: number }) {
   );
 }
 
+function InsolvencyNotice({
+  insolvency,
+  cash,
+}: {
+  insolvency: GetGameResponse['insolvency'];
+  cash: number;
+}) {
+  if (!insolvency) return <div className="insolvency-slot" />;
+  const days = insolvency.recoveryDaysRemaining;
+  return (
+    <section className="insolvency-notice" role="alert" aria-label="Insolvency notice">
+      <h3>INSOLVENCY NOTICE</h3>
+      <p>
+        The tavern has been insolvent since Day {insolvency.sinceDay}. Cash on hand: {cash}{' '}
+        {CURRENCY}. {days} full recovery {days === 1 ? 'day remains' : 'days remain'}: close a day
+        with a nonnegative balance or the license will be revoked.
+      </p>
+    </section>
+  );
+}
+
+function FinishedNotice({ ending }: { ending: GetGameResponse['ending'] }) {
+  return (
+    <section className="ending-notice" aria-label="Ending">
+      <h3>THIS GAME IS FINISHED</h3>
+      {ending ? (
+        ending.text.split('\n\n').map((paragraph, i) => <p key={i}>{paragraph}</p>)
+      ) : (
+        <p>The tavern is closed for good. The records remain open for review.</p>
+      )}
+      <p className="hint">Read-only: no further days can be played.</p>
+    </section>
+  );
+}
+
 export interface BetweenDaysProps {
   data: GetGameResponse;
   busy: boolean;
@@ -222,130 +257,137 @@ export function BetweenDays({
 
       <Ledger ledger={ledger} day={closedDay} />
 
-      {/* Step 9 puts the insolvency warning here; intentionally empty until then. */}
-      <div className="insolvency-slot" />
+      {game.status === 'finished' ? (
+        <FinishedNotice ending={data.ending} />
+      ) : (
+        <InsolvencyNotice insolvency={data.insolvency} cash={game.tavernCash} />
+      )}
 
-      <form
-        className="plan-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-        noValidate
-      >
-        <table className="plan-table">
-          <caption>Tomorrow&apos;s plan — prices and supply order</caption>
-          <thead>
-            <tr>
-              <th scope="col">Drink</th>
-              <th scope="col">Stock</th>
-              <th scope="col">Unit cost (base / quoted)</th>
-              <th scope="col">Reference price</th>
-              <th scope="col">Price</th>
-              <th scope="col">Margin / drink</th>
-              <th scope="col">Order qty</th>
-              <th scope="col">Line total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.item.key}>
-                <th scope="row">{r.item.name}</th>
-                <td className={`stock-${r.item.stockStatus}`}>{stockGlyph(r.item)}</td>
-                <td>
-                  {r.item.unitCost} / {r.item.restockUnitCost}
-                </td>
-                <td>{r.item.referencePrice}</td>
-                <td>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    step={1}
-                    min={MENU_PRICE_MIN}
-                    max={MENU_PRICE_MAX}
-                    aria-label={`${r.item.name} price`}
-                    aria-invalid={r.priceError !== null}
-                    aria-describedby={r.priceError ? `err-price-${r.item.key}` : undefined}
-                    value={r.draft.price}
-                    disabled={locked}
-                    onChange={(e) => edit(r.item.key, 'price', e.target.value)}
-                  />
-                  {r.priceError && (
-                    <div className="field-error" id={`err-price-${r.item.key}`}>
-                      {r.priceError}
-                    </div>
-                  )}
-                </td>
-                <td>{r.price === null ? '—' : signed(r.price - r.item.restockUnitCost)}</td>
-                <td>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    step={1}
-                    min={PENDING_RESTOCK_MIN}
-                    max={PENDING_RESTOCK_MAX}
-                    aria-label={`${r.item.name} order quantity`}
-                    aria-invalid={r.qtyError !== null}
-                    aria-describedby={r.qtyError ? `err-qty-${r.item.key}` : undefined}
-                    value={r.draft.qty}
-                    disabled={locked}
-                    onChange={(e) => edit(r.item.key, 'qty', e.target.value)}
-                  />
-                  {r.qtyError && (
-                    <div className="field-error" id={`err-qty-${r.item.key}`}>
-                      {r.qtyError}
-                    </div>
-                  )}
-                </td>
-                <td>{(r.qty ?? 0) * r.item.restockUnitCost}</td>
+      {game.status === 'active' && (
+        <form
+          className="plan-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+          noValidate
+        >
+          <table className="plan-table">
+            <caption>Tomorrow&apos;s plan — prices and supply order</caption>
+            <thead>
+              <tr>
+                <th scope="col">Drink</th>
+                <th scope="col">Stock</th>
+                <th scope="col">Unit cost (base / quoted)</th>
+                <th scope="col">Reference price</th>
+                <th scope="col">Price</th>
+                <th scope="col">Margin / drink</th>
+                <th scope="col">Order qty</th>
+                <th scope="col">Line total</th>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" colSpan={7}>
-                Order total (paid on delivery)
-              </th>
-              <td>{orderTotal}</td>
-            </tr>
-            <tr>
-              <th scope="row" colSpan={7}>
-                Projected cash after delivery
-              </th>
-              <td>{projectedCash}</td>
-            </tr>
-          </tfoot>
-        </table>
-        <p className="hint">Delivery is paid when the tavern opens and can take cash below zero.</p>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.item.key}>
+                  <th scope="row">{r.item.name}</th>
+                  <td className={`stock-${r.item.stockStatus}`}>{stockGlyph(r.item)}</td>
+                  <td>
+                    {r.item.unitCost} / {r.item.restockUnitCost}
+                  </td>
+                  <td>{r.item.referencePrice}</td>
+                  <td>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      step={1}
+                      min={MENU_PRICE_MIN}
+                      max={MENU_PRICE_MAX}
+                      aria-label={`${r.item.name} price`}
+                      aria-invalid={r.priceError !== null}
+                      aria-describedby={r.priceError ? `err-price-${r.item.key}` : undefined}
+                      value={r.draft.price}
+                      disabled={locked}
+                      onChange={(e) => edit(r.item.key, 'price', e.target.value)}
+                    />
+                    {r.priceError && (
+                      <div className="field-error" id={`err-price-${r.item.key}`}>
+                        {r.priceError}
+                      </div>
+                    )}
+                  </td>
+                  <td>{r.price === null ? '—' : signed(r.price - r.item.restockUnitCost)}</td>
+                  <td>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      step={1}
+                      min={PENDING_RESTOCK_MIN}
+                      max={PENDING_RESTOCK_MAX}
+                      aria-label={`${r.item.name} order quantity`}
+                      aria-invalid={r.qtyError !== null}
+                      aria-describedby={r.qtyError ? `err-qty-${r.item.key}` : undefined}
+                      value={r.draft.qty}
+                      disabled={locked}
+                      onChange={(e) => edit(r.item.key, 'qty', e.target.value)}
+                    />
+                    {r.qtyError && (
+                      <div className="field-error" id={`err-qty-${r.item.key}`}>
+                        {r.qtyError}
+                      </div>
+                    )}
+                  </td>
+                  <td>{(r.qty ?? 0) * r.item.restockUnitCost}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={7}>
+                  Order total (paid on delivery)
+                </th>
+                <td>{orderTotal}</td>
+              </tr>
+              <tr>
+                <th scope="row" colSpan={7}>
+                  Projected cash after delivery
+                </th>
+                <td>{projectedCash}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <p className="hint">
+            Delivery is paid when the tavern opens and can take cash below zero.
+          </p>
 
-        {error && (
-          <div className="error" role="alert">
-            {error}
-          </div>
-        )}
-        <div className="plan-actions">
-          <button type="submit" className="primary" disabled={locked || !dirty || !valid}>
-            {busy ? 'Working…' : 'Save Plan'}
-          </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={onOpenDay}
-            disabled={locked || dirty}
-            aria-describedby={dirty ? 'open-hint' : undefined}
-          >
-            Open the Tavern
-          </button>
-          {dirty && (
-            <span className="hint" id="open-hint">
-              Save the plan first.
-            </span>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
           )}
-          <span className="plan-status" role="status" aria-live="polite">
-            {justSaved && !dirty ? 'Plan saved' : ''}
-          </span>
-        </div>
-      </form>
+          <div className="plan-actions">
+            <button type="submit" className="primary" disabled={locked || !dirty || !valid}>
+              {busy ? 'Working…' : 'Save Plan'}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={onOpenDay}
+              disabled={locked || dirty}
+              aria-describedby={dirty ? 'open-hint' : undefined}
+            >
+              Open the Tavern
+            </button>
+            {dirty && (
+              <span className="hint" id="open-hint">
+                Save the plan first.
+              </span>
+            )}
+            <span className="plan-status" role="status" aria-live="polite">
+              {justSaved && !dirty ? 'Plan saved' : ''}
+            </span>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

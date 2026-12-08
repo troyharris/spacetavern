@@ -20,11 +20,15 @@ export const beatStatusView = z.enum([
   'resolving',
 ]);
 
+export const gameStatusView = z.enum(['active', 'finished']);
+export const finishedReasonView = z.enum(['bankruptcy']);
+
 export const gameListItemView = z.object({
   id: z.number().int(),
   name: z.string(),
   day: z.number().int(),
   phase: gamePhaseView,
+  status: gameStatusView,
   playerName: z.string(),
 });
 
@@ -73,6 +77,9 @@ export const gameView = z.object({
   day: z.number().int(),
   tick: z.number().int(),
   phase: gamePhaseView,
+  status: gameStatusView,
+  finishedReason: finishedReasonView.nullable(),
+  finishedDay: z.number().int().nullable(),
   tavernCash: z.number(),
   aiStatus: aiStatusView,
 });
@@ -118,6 +125,19 @@ export const ledgerView = z.object({
   cashMovement: z.number().int(),
 });
 
+export const insolvencyView = z.object({
+  sinceDay: z.number().int().positive(),
+  /** Full recovery days left after the most recent close. */
+  recoveryDaysRemaining: z.number().int().nonnegative(),
+});
+
+export const endingView = z.object({
+  reason: finishedReasonView,
+  day: z.number().int().positive(),
+  /** Authored in-fiction text; never AI-generated. */
+  text: z.string(),
+});
+
 export const getGameResponse = z.object({
   game: gameView,
   colonists: z.array(colonistView),
@@ -128,6 +148,10 @@ export const getGameResponse = z.object({
   economy: economyView,
   /** The just-closed day's ledger while closed; null during the evening. */
   ledger: ledgerView.nullable(),
+  /** Active insolvency notice; null when solvent or finished. */
+  insolvency: insolvencyView.nullable(),
+  /** Authored ending for a finished game; null while active (or a legacy finished row). */
+  ending: endingView.nullable(),
 });
 
 export const advanceResponse = z.object({
@@ -179,6 +203,9 @@ export type StockStatusView = z.infer<typeof stockStatusView>;
 export type MenuItemView = z.infer<typeof menuItemView>;
 export type EconomyView = z.infer<typeof economyView>;
 export type LedgerView = z.infer<typeof ledgerView>;
+export type GameStatusView = z.infer<typeof gameStatusView>;
+export type InsolvencyView = z.infer<typeof insolvencyView>;
+export type EndingView = z.infer<typeof endingView>;
 export type GameView = z.infer<typeof gameView>;
 export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;

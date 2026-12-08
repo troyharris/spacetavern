@@ -5,7 +5,8 @@ import { createFixtureAiClient } from '../ai/index.js';
 import { openDb } from '../store/db.js';
 import type Database from 'better-sqlite3';
 import { runMigrations } from '../store/migrations/index.js';
-import { listJournal, loadGame } from '../store/gameRepo.js';
+import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
+import { TICKS_PER_EVENING } from '../content/tuning.js';
 import { advanceResponse, getGameResponse } from '../shared/api.js';
 import { createApp } from './app.js';
 
@@ -74,8 +75,26 @@ afterEach(async () => {
 interface ApiBody {
   error?: string;
   id?: number;
-  games?: { id: number; name: string; day: number; phase: string; playerName: string }[];
-  game?: { id: number; day: number; phase: string; aiStatus: string };
+  games?: {
+    id: number;
+    name: string;
+    day: number;
+    phase: string;
+    status: string;
+    playerName: string;
+  }[];
+  game?: {
+    id: number;
+    day: number;
+    phase: string;
+    aiStatus: string;
+    status: string;
+    finishedReason: string | null;
+    finishedDay: number | null;
+  };
+  insolvency?: { sinceDay: number; recoveryDaysRemaining: number } | null;
+  ending?: { reason: string; day: number; text: string } | null;
+  ledger?: { day: number } | null;
   colonists?: { id: number; name: string; present: boolean }[];
   pendingBeat?: {
     beatId: number;
@@ -506,3 +525,69 @@ async function finishEveningOverHttp(gameId: number): Promise<void> {
     await waitForBeatStatus(gameId, (status) => status === null);
   }
 }
+
+describe('server routes — insolvency and finished games', () => {
+  async function forceClose(gameId: number, cash: number): Promise<void> {
+    const snapshot = loadGame(db, gameId)!;
+    saveSnapshot(db, {
+      ...snapshot,
+      tick: TICKS_PER_EVENING,
+      tavern: { ...snapshot.tavern, cash },
+    });
+    expect((await postJson(`/api/games/${gameId}/close-day`)).status).toBe(200);
+  }
+
+  it('surfaces the insolvency notice, then the authored ending, and rejects every mutation', async () => {
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+
+    await forceClose(gameId, -100);
+    const first = await getJson(`/api/games/${gameId}`);
+    expect(first.body.insolvency).toEqual({ sinceDay: 1, recoveryDaysRemaining: 3 });
+    expect(first.body.ending).toBeNull();
+    expect(first.body.game?.status).toBe('active');
+    expect(first.body.journal?.some((l) => l.type === 'insolvency_started')).toBe(true);
+
+    expect((await postJson(`/api/games/${gameId}/open-day`)).status).toBe(200);
+    await forceClose(gameId, -100);
+    expect((await getJson(`/api/games/${gameId}`)).body.insolvency).toEqual({
+      sinceDay: 1,
+      recoveryDaysRemaining: 2,
+    });
+    expect((await postJson(`/api/games/${gameId}/open-day`)).status).toBe(200);
+    await forceClose(gameId, -100);
+    expect((await getJson(`/api/games/${gameId}`)).body.insolvency).toEqual({
+      sinceDay: 1,
+      recoveryDaysRemaining: 1,
+    });
+    expect((await postJson(`/api/games/${gameId}/open-day`)).status).toBe(200);
+    await forceClose(gameId, -100);
+
+    const finished = await getJson(`/api/games/${gameId}`);
+    expect(finished.body.game).toMatchObject({
+      status: 'finished',
+      finishedReason: 'bankruptcy',
+      finishedDay: 4,
+      phase: 'closed',
+    });
+    expect(finished.body.insolvency).toBeNull();
+    expect(finished.body.ending?.reason).toBe('bankruptcy');
+    expect(finished.body.ending?.text).toContain('LICENSE REVOCATION');
+    expect(finished.body.summary?.day).toBe(4);
+    expect(finished.body.ledger?.day).toBe(4);
+    expect(finished.body.journal?.some((l) => l.type === 'bankruptcy_declared')).toBe(true);
+
+    const listed = await getJson('/api/games');
+    expect(listed.body.games?.map((g) => g.status)).toEqual(['finished']);
+
+    for (const path of ['advance', 'open-day', 'pass', 'retry-beat']) {
+      expect((await postJson(`/api/games/${gameId}/${path}`)).status).toBe(409);
+    }
+    expect((await postJson(`/api/games/${gameId}/respond`, { text: 'hello' })).status).toBe(409);
+    const plan = await putJson(`/api/games/${gameId}/management`, { items: managementItems() });
+    expect(plan).toMatchObject({ status: 409, body: { error: 'game is finished' } });
+
+    const after = await getJson(`/api/games/${gameId}`);
+    expect(after.body.journal).toEqual(finished.body.journal);
+  }, 10000);
+});

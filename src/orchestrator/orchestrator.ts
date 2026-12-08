@@ -26,6 +26,7 @@ import {
   listGames as listGamesRepo,
   listJournalForDay,
   loadGame,
+  markGameFinished,
   saveSnapshot,
   type GameListRow,
 } from '../store/gameRepo.js';
@@ -151,7 +152,7 @@ export type AdvanceOutcome =
       entries: { id: number; day: number; tick: number; payload: JournalPayload }[];
       beatPending: boolean;
     }
-  | { ok: false; reason: 'beat_pending' | 'evening_over' };
+  | { ok: false; reason: 'beat_pending' | 'evening_over' | 'game_finished' };
 
 /**
  * Runs one tick in memory, then commits state + journal together in one transaction (docs/10:
@@ -177,6 +178,7 @@ export function advance(
 
   const snapshot = loadGame(db, gameId);
   if (!snapshot) throw new Error(`advance: no such game ${gameId}`);
+  if (snapshot.status !== 'active') return { ok: false, reason: 'game_finished' };
   if (snapshot.phase === 'closed' || snapshot.tick >= TICKS_PER_EVENING) {
     return { ok: false, reason: 'evening_over' };
   }
@@ -405,7 +407,12 @@ export async function closeDay(
     hooks.beforeLedgerPersistence?.();
     insertDailyLedger(db, { gameId, ...endOfDayResult.ledger });
     hooks.afterLedgerPersistence?.();
-    scheduleNextBeat(db, gameId, endOfDayResult.state.day, rng);
+    if (endOfDayResult.ending) {
+      // Bankruptcy commits with the close, before any network call; no further beat is scheduled.
+      markGameFinished(db, gameId, endOfDayResult.ending.reason, endOfDayResult.ending.day);
+    } else {
+      scheduleNextBeat(db, gameId, endOfDayResult.state.day, rng);
+    }
     saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
     createPendingSummary(db, {
       gameId,

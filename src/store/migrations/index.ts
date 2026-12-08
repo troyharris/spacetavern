@@ -8,6 +8,7 @@ import { migration006AiLogAttempts } from './006-ai-log-attempts.js';
 import { migration007EconomyFoundation } from './007-economy-foundation.js';
 import { migration008DailyLedgers } from './008-daily-ledgers.js';
 import { migration009FiniteMenu } from './009-finite-menu.js';
+import { migration010GameEndings } from './010-game-endings.js';
 
 export interface Migration {
   version: number;
@@ -26,6 +27,7 @@ const MIGRATIONS: Migration[] = [
   migration007EconomyFoundation,
   migration008DailyLedgers,
   migration009FiniteMenu,
+  migration010GameEndings,
 ];
 
 /** The one authoritative application schema version used by migrations and new games. */

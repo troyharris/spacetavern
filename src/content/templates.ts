@@ -167,6 +167,14 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return `Day ${payload.day} closes out: ${payload.drinksSold} drinks poured, ${payload.revenue} ${CURRENCY_NAME} in the till.`;
     case 'day_ledger_closed':
       return `Day ${payload.day} ledger: opening cash ${payload.openingCash}; sales ${payload.salesRevenue} from ${payload.drinksSold} drinks; cost of goods ${payload.costOfGoods}; restock spend ${payload.restockSpend}; upkeep ${payload.upkeep}; other income ${payload.otherIncome}; other expense ${payload.otherExpense}; closing cash ${payload.closingCash}; wage index ${payload.wageIndex}; supply-cost index ${payload.supplyCostIndex}; payday total ${payload.paydayTotal} ${CURRENCY_NAME}.`;
+    case 'insolvency_started':
+      return `Day ${payload.day} closes with the till at ${payload.cash} ${CURRENCY_NAME}. The company flags the tavern insolvent: ${payload.recoveryDays} full days remain to restore a nonnegative balance.`;
+    case 'insolvency_warning':
+      return `Day ${payload.day} closes with the till still at ${payload.cash} ${CURRENCY_NAME}. Insolvency notice: ${payload.recoveryDays} ${payload.recoveryDays === 1 ? 'day remains' : 'days remain'} before the license is reviewed.`;
+    case 'solvency_restored':
+      return `Day ${payload.day} closes with ${payload.cash} ${CURRENCY_NAME} in the till. The company lifts the insolvency notice.`;
+    case 'bankruptcy_declared':
+      return `Day ${payload.day} closes with the till at ${payload.cash} ${CURRENCY_NAME}. The insolvency that began on Day ${payload.insolvencySinceDay} was not cured. Bankruptcy is declared.`;
     case 'wages_paid':
       return `Day ${payload.day} payday: the company pays ${payload.total} ${CURRENCY_NAME} in wages across the colony.`;
     // Successful story prose is always AI-authored (docs/09).
@@ -199,5 +207,19 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'economy_shove_applied':
     case 'economy_indices_updated':
       return '';
+  }
+}
+
+/** Authored in-fiction ending for a finished game (docs/06, docs/12). Never AI-generated. */
+export function renderEnding(reason: 'bankruptcy', day: number): string {
+  switch (reason) {
+    case 'bankruptcy':
+      return [
+        `NOTICE OF LICENSE REVOCATION — DAY ${day}`,
+        '',
+        `The Colonial Commerce Office has reviewed the keeper's accounts and finds the tavern insolvent beyond the period of recovery. Its operating license is revoked, effective at the close of Day ${day}.`,
+        '',
+        'The taps are sealed, the stock inventoried for the company, and the door is locked behind the last patron. The regulars drift to other tables, and the room goes quiet. The keeper may review the records of the house, but the tavern will not open again.',
+      ].join('\n');
   }
 }

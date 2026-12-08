@@ -17,8 +17,10 @@ import {
   appendJournal,
   createGame,
   findActiveGame,
+  listGames,
   listJournal,
   loadGame,
+  markGameFinished,
   saveSnapshot,
   type ColonistInput,
 } from './gameRepo.js';
@@ -130,6 +132,7 @@ describe('migrations', () => {
       { version: 7, name: 'economy-foundation' },
       { version: 8, name: 'daily-ledgers' },
       { version: 9, name: 'finite-menu' },
+      { version: 10, name: 'game-endings' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -332,6 +335,63 @@ describe('migrations', () => {
     ]);
   });
 
+  it('migration 010 keeps already-finished legacy rows readable with a null reason', () => {
+    const db = openDb(':memory:');
+    migrateThroughPhase1(db);
+    db.prepare(
+      `INSERT INTO games
+         (id, name, created_at, seed, status, day, tick, schema_version, rng_positions_json, phase)
+       VALUES (7, 'Legacy Finished', '2026-08-08T00:00:00.000Z', 5, 'finished', 4, 0, 6, '{}',
+               'closed'),
+              (8, 'Legacy Active', '2026-08-08T00:00:00.000Z', 6, 'active', 2, 0, 6, '{}',
+               'evening')`,
+    ).run();
+    for (const id of [7, 8]) {
+      db.prepare("INSERT INTO player (game_id, name, backstory) VALUES (?, 'Riley', '')").run(id);
+      db.prepare(
+        'INSERT INTO tavern (game_id, cash, reputation, revenue_today, drinks_today) VALUES (?, 50, 0, 0, 0)',
+      ).run(id);
+      db.prepare(
+        "INSERT INTO menu_items (game_id, item_key, name, price, stock) VALUES (?, 'swill', 'cheap swill', 5, NULL)",
+      ).run(id);
+    }
+
+    runMigrations(db);
+    runMigrations(db);
+
+    const finished = loadGame(db, 7);
+    expect(finished?.status).toBe('finished');
+    expect(finished?.finishedReason).toBeNull();
+    expect(finished?.finishedDay).toBeNull();
+    const active = loadGame(db, 8);
+    expect(active?.status).toBe('active');
+    expect(active?.finishedReason).toBeNull();
+    expect(listGames(db).map((g) => [g.id, g.status])).toEqual([
+      [8, 'active'],
+      [7, 'finished'],
+    ]);
+  });
+
+  it('markGameFinished records reason and day once, and only for active games', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const gameId = createGame(db, {
+      name: 'G',
+      seed: 1,
+      colonists: [],
+      player: BASE_PLAYER,
+      tavern: BASE_TAVERN,
+      menu: BASE_MENU,
+    });
+    markGameFinished(db, gameId, 'bankruptcy', 9);
+    const snapshot = loadGame(db, gameId);
+    expect(snapshot?.status).toBe('finished');
+    expect(snapshot?.finishedReason).toBe('bankruptcy');
+    expect(snapshot?.finishedDay).toBe(9);
+    expect(() => markGameFinished(db, gameId, 'bankruptcy', 10)).toThrow(/already finished/);
+    expect(loadGame(db, gameId)?.finishedDay).toBe(9);
+  });
+
   it('migrates and round-trips a schema-6 null-stock game without touching durable history', () => {
     const db = openDb(':memory:');
     migrateThroughPhase1(db);
@@ -386,7 +446,10 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(9);
+    expect(snapshot.schemaVersion).toBe(10);
+    expect(snapshot.status).toBe('active');
+    expect(snapshot.finishedReason).toBeNull();
+    expect(snapshot.finishedDay).toBeNull();
     expect(snapshot.tavern.upkeep).toBe(18); // Phase 2 tuning activates for migrated games too
     expect(snapshot.rngPositions).toEqual({ arrivals: 4, purchases: 5, mood: 6, beats: 2 });
     expect(snapshot.menu).toEqual([
@@ -597,6 +660,9 @@ describe('gameRepo', () => {
       tick: 0,
       phase: 'evening',
       schemaVersion: CURRENT_SCHEMA_VERSION,
+      status: 'active',
+      finishedReason: null,
+      finishedDay: null,
       rngPositions: {},
       colonists: [
         {

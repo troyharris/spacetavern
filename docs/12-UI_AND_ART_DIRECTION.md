@@ -42,6 +42,7 @@ Text-only at MVP (`decisions/ADR-0006-portraits-deferred.md`), styled as a 1980s
 - **Accounting stays legible:** the ledger distinguishes cost of goods (informational margin) from
   restock cash spend, derives gross margin and total cash movement, and makes every opening-to-
   closing scrip movement reconcilable. The evening status strip shows stock warnings.
+- 2026-12-08 — Finished games show `[FINISHED]` in the games list and open on the between-days screen with the authored ending, final ledger, and summary; the plan form and Open control are not rendered (a failed final summary keeps Retry). Active insolvency renders an INSOLVENCY NOTICE with recovery days remaining above the plan.
 - **Finished means browsable:** bankruptcy replaces management/open controls with an authored
   license-revocation ending. The final summary, ledger, log, and cast remain navigable; a failed
   final summary keeps its retry control.

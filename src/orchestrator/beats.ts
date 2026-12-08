@@ -14,7 +14,13 @@ import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import * as beatRepo from '../store/beatRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
 import { insertFollowup } from '../store/followupRepo.js';
-import { appendJournal, loadGame, saveSnapshot, type GameSnapshot } from '../store/gameRepo.js';
+import {
+  appendJournal,
+  getGameStatus,
+  loadGame,
+  saveSnapshot,
+  type GameSnapshot,
+} from '../store/gameRepo.js';
 import { insertMemory, topMemoriesByColonist } from '../store/memoryRepo.js';
 import { appendAttemptLogs, appendValidationAudit } from './aiLogging.js';
 
@@ -298,6 +304,7 @@ export function retryBeatNarration(
   gameId: number,
   aiClient: AiClient,
 ): ResolveRequestOutcome {
+  if (getGameStatus(db, gameId) !== 'active') return { ok: false, reason: 'game is finished' };
   const beat = beatRepo.findLiveBeat(db, gameId);
   if (!beat || beat.status !== 'opening_failed') {
     return { ok: false, reason: 'no beat narration is awaiting retry' };
@@ -315,6 +322,7 @@ function beginResolution(
   gameId: number,
   playerText: string,
 ): ResolveRequestOutcome {
+  if (getGameStatus(db, gameId) !== 'active') return { ok: false, reason: 'game is finished' };
   const beat = beatRepo.findLiveBeat(db, gameId);
   if (!beat || beat.status !== 'awaiting_input') {
     return { ok: false, reason: 'no beat is awaiting input' };

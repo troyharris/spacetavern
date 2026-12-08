@@ -149,6 +149,7 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
   (`traits`, `bio_facts`, tags, participant lists, beat briefs, journal payloads, AI requests, and
   validation reports). Phase 2 follows this rule when designing economy migrations rather than
   reopening the generic JSON-vs-relational question.
+- 2026-12-08 — Migration 010 shipped. Rows already `finished` before it keep null `finished_reason`/`finished_day` (no ending is invented); the API returns `ending: null` for them while still serving them read-only. The close transaction calls `markGameFinished` and skips `scheduleNextBeat` when bankruptcy is declared.
 - 2026-08-08 — Phase 2 adopts migrations 007–010, the immutable daily-ledger shape, exact legacy
   finite-stock backfill, game-ending fields, typed economy journal payloads, and the close/summary/
   management transaction boundaries above. These extend rather than amend ADR-0002/0003.

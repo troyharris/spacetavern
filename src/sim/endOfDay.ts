@@ -1,12 +1,83 @@
-import type { EndOfDayResult, SimDailyLedger, SimJournalEntry, SimState } from './types.js';
+import type {
+  EndOfDayResult,
+  SimDailyLedger,
+  SimEnding,
+  SimJournalEntry,
+  SimState,
+} from './types.js';
 import { economyForDay, isPayday, payWages } from './economy.js';
-import { END_OF_DAY_MOOD_RELAX, MOOD_MAX, MOOD_MIN } from './tuning.js';
+import { END_OF_DAY_MOOD_RELAX, INSOLVENCY_GRACE_DAYS, MOOD_MAX, MOOD_MIN } from './tuning.js';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// End-of-day pipeline (docs/03). Ledger, upkeep, paydays, and index decay are active; solvency lands in Step 9. Purely deterministic; no RNG draws today.
+interface SolvencyOutcome {
+  insolvencySinceDay: number | null;
+  entries: SimJournalEntry[];
+  ending: SimEnding | null;
+}
+
+/**
+ * Insolvency timeline (docs/06). Closing below zero starts a grace period of
+ * INSOLVENCY_GRACE_DAYS full recovery days; each continued negative close warns with the days
+ * remaining; a negative close on since + INSOLVENCY_GRACE_DAYS declares bankruptcy. Zero is
+ * solvent. Any nonnegative close before that check clears the insolvency.
+ */
+export function evaluateSolvency(
+  day: number,
+  closingCash: number,
+  insolvencySinceDay: number | null,
+): SolvencyOutcome {
+  if (closingCash >= 0) {
+    return {
+      insolvencySinceDay: null,
+      entries:
+        insolvencySinceDay === null ? [] : [{ type: 'solvency_restored', day, cash: closingCash }],
+      ending: null,
+    };
+  }
+  if (insolvencySinceDay === null) {
+    return {
+      insolvencySinceDay: day,
+      entries: [
+        { type: 'insolvency_started', day, cash: closingCash, recoveryDays: INSOLVENCY_GRACE_DAYS },
+      ],
+      ending: null,
+    };
+  }
+  const elapsed = day - insolvencySinceDay;
+  if (elapsed >= INSOLVENCY_GRACE_DAYS) {
+    return {
+      insolvencySinceDay,
+      entries: [{ type: 'bankruptcy_declared', day, cash: closingCash, insolvencySinceDay }],
+      ending: { reason: 'bankruptcy', day },
+    };
+  }
+  return {
+    insolvencySinceDay,
+    entries: [
+      {
+        type: 'insolvency_warning',
+        day,
+        cash: closingCash,
+        recoveryDays: INSOLVENCY_GRACE_DAYS - elapsed,
+      },
+    ],
+    ending: null,
+  };
+}
+
+/** Recovery days left after the close of `lastClosedDay`, or null when solvent. */
+export function recoveryDaysRemaining(
+  lastClosedDay: number,
+  insolvencySinceDay: number | null,
+): number | null {
+  if (insolvencySinceDay === null) return null;
+  return Math.max(0, INSOLVENCY_GRACE_DAYS - (lastClosedDay - insolvencySinceDay));
+}
+
+// End-of-day pipeline (docs/03). Ledger, upkeep, paydays, solvency, and index decay are active. Purely deterministic; no RNG draws today.
 export function runEndOfDay(state: SimState): EndOfDayResult {
   let colonists = state.colonists.map((c) => ({ ...c }));
   const departureEntries: SimJournalEntry[] = [];
@@ -54,6 +125,8 @@ export function runEndOfDay(state: SimState): EndOfDayResult {
     supplyCostIndex: state.economy.supplyCostIndex,
     paydayTotal: wages?.total ?? 0,
   };
+
+  const solvency = evaluateSolvency(state.day, closingCash, state.tavern.insolvencySinceDay);
 
   const upkeepEntry: SimJournalEntry = {
     type: 'upkeep_paid',
@@ -103,10 +176,12 @@ export function runEndOfDay(state: SimState): EndOfDayResult {
         restockSpendToday: 0,
         otherIncomeToday: 0,
         otherExpenseToday: 0,
+        insolvencySinceDay: solvency.insolvencySinceDay,
       },
       economy: next.economy,
     },
-    entries: [...departureEntries, upkeepEntry, ledgerEntry, ...tail],
+    entries: [...departureEntries, upkeepEntry, ledgerEntry, ...solvency.entries, ...tail],
     ledger,
+    ending: solvency.ending,
   };
 }

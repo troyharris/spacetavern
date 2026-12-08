@@ -92,4 +92,6 @@ export const SUPPLY_COST_INDEX_MAX = 2.0;
 export const SHOVE_MAX_MAGNITUDE = 0.3;
 export const SHOVE_MIN_DECAY_DAYS = 1;
 export const SHOVE_MAX_DECAY_DAYS = 30;
+// Insolvency (docs/06): full recovery days after the triggering negative close.
+export const INSOLVENCY_GRACE_DAYS = 3;
 export const INDEX_DECIMALS = 1000; // effective indices round to three decimal places

@@ -90,6 +90,33 @@ export const upkeepPaidPayload = z.object({
   amount: z.number().int().nonnegative(),
 });
 
+export const insolvencyStartedPayload = z.object({
+  type: z.literal('insolvency_started'),
+  day: z.number().int().positive(),
+  cash: z.number().int(),
+  recoveryDays: z.number().int().nonnegative(),
+});
+
+export const insolvencyWarningPayload = z.object({
+  type: z.literal('insolvency_warning'),
+  day: z.number().int().positive(),
+  cash: z.number().int(),
+  recoveryDays: z.number().int().nonnegative(),
+});
+
+export const solvencyRestoredPayload = z.object({
+  type: z.literal('solvency_restored'),
+  day: z.number().int().positive(),
+  cash: z.number().int(),
+});
+
+export const bankruptcyDeclaredPayload = z.object({
+  type: z.literal('bankruptcy_declared'),
+  day: z.number().int().positive(),
+  cash: z.number().int(),
+  insolvencySinceDay: z.number().int().positive(),
+});
+
 export const dayLedgerClosedPayload = z.object({
   type: z.literal('day_ledger_closed'),
   day: z.number().int().positive(),
@@ -264,6 +291,10 @@ export const journalPayload = z.discriminatedUnion('type', [
   dayCompletedPayload,
   upkeepPaidPayload,
   dayLedgerClosedPayload,
+  insolvencyStartedPayload,
+  insolvencyWarningPayload,
+  solvencyRestoredPayload,
+  bankruptcyDeclaredPayload,
   inventoryAdjustedPayload,
   wagesPaidPayload,
   economyShoveAppliedPayload,
@@ -300,6 +331,10 @@ export type WagesPaidPayload = z.infer<typeof wagesPaidPayload>;
 export type EconomyShoveAppliedPayload = z.infer<typeof economyShoveAppliedPayload>;
 export type EconomyIndicesUpdatedPayload = z.infer<typeof economyIndicesUpdatedPayload>;
 export type UpkeepPaidPayload = z.infer<typeof upkeepPaidPayload>;
+export type InsolvencyStartedPayload = z.infer<typeof insolvencyStartedPayload>;
+export type InsolvencyWarningPayload = z.infer<typeof insolvencyWarningPayload>;
+export type SolvencyRestoredPayload = z.infer<typeof solvencyRestoredPayload>;
+export type BankruptcyDeclaredPayload = z.infer<typeof bankruptcyDeclaredPayload>;
 export type DayLedgerClosedPayload = z.infer<typeof dayLedgerClosedPayload>;
 export type EffectAppliedPayload = z.infer<typeof effectAppliedPayload>;
 export type EffectRejectedPayload = z.infer<typeof effectRejectedPayload>;

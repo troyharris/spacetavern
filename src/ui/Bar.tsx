@@ -217,7 +217,7 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
         e.preventDefault();
         if (data?.game.phase === 'closed') {
           if (!data.summary) void handleCloseDay();
-          else if (!planDirty) void handleOpenDay();
+          else if (data.game.status === 'active' && !planDirty) void handleOpenDay();
         } else if (eveningOver) void handleCloseDay();
         else void handleAdvance();
       }

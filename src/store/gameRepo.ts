@@ -93,6 +93,7 @@ export interface PlayerRow {
 
 export type GamePhase = 'evening' | 'closed';
 export type GameStatus = 'active' | 'finished';
+export type FinishedReason = 'bankruptcy';
 
 export interface GameSnapshot {
   id: number;
@@ -102,6 +103,9 @@ export interface GameSnapshot {
   tick: number;
   phase: GamePhase;
   schemaVersion: number;
+  status: GameStatus;
+  finishedReason: FinishedReason | null;
+  finishedDay: number | null;
   rngPositions: Record<string, number>;
   colonists: ColonistRow[];
   relationships: RelationshipRow[];
@@ -124,6 +128,9 @@ interface GameRow {
   tick: number;
   phase: string;
   schema_version: number;
+  status: string;
+  finished_reason: string | null;
+  finished_day: number | null;
   rng_positions_json: string;
 }
 
@@ -338,7 +345,7 @@ export function createGame(
 export function loadGame(db: Database.Database, gameId: number): GameSnapshot | undefined {
   const gameRow = db
     .prepare(
-      'SELECT id, name, seed, day, tick, phase, schema_version, rng_positions_json FROM games WHERE id = ?',
+      'SELECT id, name, seed, day, tick, phase, schema_version, status, finished_reason, finished_day, rng_positions_json FROM games WHERE id = ?',
     )
     .get(gameId) as GameRow | undefined;
   if (!gameRow) return undefined;
@@ -396,6 +403,9 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     tick: gameRow.tick,
     phase: gameRow.phase as GamePhase,
     schemaVersion: gameRow.schema_version,
+    status: parseStatus(gameRow.status, gameRow.id),
+    finishedReason: parseFinishedReason(gameRow.finished_reason, gameRow.id),
+    finishedDay: gameRow.finished_day,
     rngPositions: JSON.parse(gameRow.rng_positions_json) as Record<string, number>,
     colonists: colonistRows.map((row) => {
       const presence = JSON.parse(row.presence_json) as PresenceJson;
@@ -455,6 +465,39 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     },
     player: { name: playerRow.name, backstory: playerRow.backstory },
   };
+}
+
+function parseStatus(value: string, gameId: number): GameStatus {
+  if (value !== 'active' && value !== 'finished') {
+    throw new Error(`loadGame: invalid status ${value} for game ${gameId}`);
+  }
+  return value;
+}
+
+function parseFinishedReason(value: string | null, gameId: number): FinishedReason | null {
+  if (value === null) return null;
+  if (value !== 'bankruptcy') {
+    throw new Error(`loadGame: invalid finished_reason ${value} for game ${gameId}`);
+  }
+  return value;
+}
+
+/** Marks a game finished. Part of the close transaction; a no-op error if already finished. */
+export function markGameFinished(
+  db: Database.Database,
+  gameId: number,
+  reason: FinishedReason,
+  day: number,
+): void {
+  const result = db
+    .prepare(
+      `UPDATE games SET status = 'finished', finished_reason = ?, finished_day = ?
+       WHERE id = ? AND status = 'active'`,
+    )
+    .run(reason, day, gameId);
+  if (result.changes !== 1) {
+    throw new Error(`markGameFinished: game ${gameId} is missing or already finished`);
+  }
 }
 
 export function getGameStatus(db: Database.Database, gameId: number): GameStatus | undefined {
@@ -647,7 +690,7 @@ export interface GameListRow {
   name: string;
   day: number;
   phase: GamePhase;
-  status: string;
+  status: GameStatus;
   playerName: string;
 }
 
@@ -671,7 +714,7 @@ export function listGames(db: Database.Database): GameListRow[] {
     name: row.name,
     day: row.day,
     phase: row.phase as GamePhase,
-    status: row.status,
+    status: parseStatus(row.status, row.id),
     playerName: row.player_name,
   }));
 }

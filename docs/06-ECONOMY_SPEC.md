@@ -116,6 +116,7 @@ company inflow to colonists and appear as `payday_total`; they do not enter the 
   days remain. A continued negative close on D+3 declares bankruptcy, finishes the game on Day D+3,
   and uses an authored in-fiction license-revocation ending. Closing nonnegative before that check
   clears insolvency and records recovery.
+- 2026-12-08 — Implemented in `runEndOfDay` (`evaluateSolvency`): zero closing cash is solvent; `finishedDay` is the closed day D+3 (the game then reads Day D+4, `closed`); the ending text is authored in `content/templates.ts` (`renderEnding`), never AI-generated.
 - The bankruptcy check is deterministic and commits before the daily-summary AI call. Finished
   games are closed and read-only but keep the final ledger, summary, journal, cast, and ending.
 - Anti-death-spiral tuning: upkeep is low relative to normal revenue; wage_index shoves are bounded and decay; the design target is that bankruptcy follows visible mistakes or ignored warnings, not silent doom. Validated by simulation harness tests (`13-TEST_STRATEGY.md`) running headless weeks of play across strategies.

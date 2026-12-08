@@ -33,11 +33,21 @@ export function GamesList({
           <ul className="games-list-items">
             {data.games.map((g) => (
               <li key={g.id}>
-                <button className="games-list-item" onClick={() => onSelect(g.id)}>
-                  <span>{g.name}</span>
+                <button
+                  className={`games-list-item${g.status === 'finished' ? ' games-list-item--finished' : ''}`}
+                  onClick={() => onSelect(g.id)}
+                >
+                  <span>
+                    {g.name}
+                    {g.status === 'finished' && <span className="finished-badge"> [FINISHED]</span>}
+                  </span>
                   <span className="games-list-item-meta">
                     {g.playerName} · Day {g.day}
-                    {g.phase === 'closed' ? ' · between days' : ''}
+                    {g.status === 'finished'
+                      ? ' · license revoked · read-only'
+                      : g.phase === 'closed'
+                        ? ' · between days'
+                        : ''}
                   </span>
                 </button>
               </li>
