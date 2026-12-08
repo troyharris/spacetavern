@@ -22,6 +22,8 @@ function presentColonist(id: number, overrides: Partial<SimColonist> = {}): SimC
     mood: seed.mood,
     cash: seed.cash,
     intoxication: 0,
+    status: 'active' as const,
+    presentTicksToday: [],
     bioFacts: seed.bioFacts,
     ...overrides,
   };

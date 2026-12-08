@@ -26,6 +26,7 @@ function closedState(): SimState {
       otherExpenseToday: 0,
       upkeep: 18,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: [
       {

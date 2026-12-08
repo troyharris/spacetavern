@@ -5,6 +5,9 @@ import { CURRENT_SCHEMA_VERSION } from './migrations/index.js';
 // translates between this shape and src/sim's SimState. No transactions in here — the
 // orchestrator owns transaction boundaries (docs/10: one tick = one transaction).
 
+export type ColonistStatus = 'active';
+export type RelationshipKind = 'neutral' | 'friends' | 'rivals';
+
 export interface ColonistInput {
   id: number;
   name: string;
@@ -37,6 +40,8 @@ export interface ColonistRow {
   intoxication: number;
   backstory: string;
   bioFacts: string[];
+  status: ColonistStatus;
+  presentTicksToday: number[];
 }
 
 export interface RelationshipRow {
@@ -45,6 +50,7 @@ export interface RelationshipRow {
   affinity: number;
   romance: number;
   note: string | null;
+  kind: RelationshipKind;
 }
 
 export interface TavernRow {
@@ -59,6 +65,7 @@ export interface TavernRow {
   otherExpenseToday: number;
   upkeep: number;
   insolvencySinceDay: number | null;
+  unpromptedActionsToday: number;
 }
 
 export interface MenuItemRow {
@@ -118,6 +125,8 @@ export interface GameSnapshot {
 interface PresenceJson {
   present: boolean;
   departsAfterTick: number | null;
+  /** Absent in rows written before Phase 3; reads as []. */
+  presentTicksToday?: number[];
 }
 
 interface GameRow {
@@ -150,6 +159,7 @@ interface ColonistDbRow {
   intoxication: number;
   backstory: string;
   bio_facts_json: string;
+  status: string;
 }
 
 interface RelationshipDbRow {
@@ -158,6 +168,7 @@ interface RelationshipDbRow {
   affinity: number;
   romance: number;
   note: string | null;
+  kind: string;
 }
 
 interface TavernDbRow {
@@ -172,6 +183,7 @@ interface TavernDbRow {
   other_expense_today: number;
   upkeep: number;
   insolvency_since_day: number | null;
+  unprompted_actions_today: number;
 }
 
 interface MenuItemDbRow {
@@ -264,7 +276,11 @@ export function createGame(
         traits_json, mood, cash, intoxication, backstory, bio_facts_json, portrait_ref)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
   );
-  const absentPresence: PresenceJson = { present: false, departsAfterTick: null };
+  const absentPresence: PresenceJson = {
+    present: false,
+    departsAfterTick: null,
+    presentTicksToday: [],
+  };
   for (const colonist of input.colonists) {
     insertColonist.run(
       colonist.id,
@@ -353,14 +369,14 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
   const colonistRows = db
     .prepare(
       `SELECT id, name, age, pronouns, sociability, presence_json, job, wage_rate, traits_json,
-              mood, cash, intoxication, backstory, bio_facts_json, portrait_ref
+              mood, cash, intoxication, backstory, bio_facts_json, portrait_ref, status
        FROM colonists WHERE game_id = ? ORDER BY id`,
     )
     .all(gameId) as ColonistDbRow[];
 
   const relationshipRows = db
     .prepare(
-      'SELECT source_id, target_id, affinity, romance, note FROM relationships WHERE game_id = ?',
+      'SELECT source_id, target_id, affinity, romance, note, kind FROM relationships WHERE game_id = ?',
     )
     .all(gameId) as RelationshipDbRow[];
 
@@ -368,7 +384,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     .prepare(
       `SELECT cash, reputation, revenue_today, drinks_today, opening_cash, cost_of_goods_today,
               restock_spend_today, other_income_today, other_expense_today, upkeep,
-              insolvency_since_day
+              insolvency_since_day, unprompted_actions_today
        FROM tavern WHERE game_id = ?`,
     )
     .get(gameId) as TavernDbRow | undefined;
@@ -426,6 +442,8 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
         intoxication: row.intoxication,
         backstory: row.backstory,
         bioFacts: JSON.parse(row.bio_facts_json) as string[],
+        status: parseColonistStatus(row.status, row.id, gameRow.id),
+        presentTicksToday: presence.presentTicksToday ?? [],
       };
     }),
     relationships: relationshipRows.map((row) => ({
@@ -434,6 +452,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       affinity: row.affinity,
       romance: row.romance,
       note: row.note,
+      kind: parseRelationshipKind(row.kind, row.source_id, row.target_id, gameRow.id),
     })),
     tavern: {
       cash: tavernRow.cash,
@@ -447,6 +466,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       otherExpenseToday: tavernRow.other_expense_today,
       upkeep: tavernRow.upkeep,
       insolvencySinceDay: tavernRow.insolvency_since_day,
+      unpromptedActionsToday: tavernRow.unprompted_actions_today,
     },
     menu: menuRows.map((row) => ({
       key: row.item_key,
@@ -470,6 +490,29 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
 function parseStatus(value: string, gameId: number): GameStatus {
   if (value !== 'active' && value !== 'finished') {
     throw new Error(`loadGame: invalid status ${value} for game ${gameId}`);
+  }
+  return value;
+}
+
+function parseColonistStatus(value: string, colonistId: number, gameId: number): ColonistStatus {
+  if (value !== 'active') {
+    throw new Error(
+      `loadGame: invalid status ${value} for colonist ${colonistId} in game ${gameId}`,
+    );
+  }
+  return value;
+}
+
+function parseRelationshipKind(
+  value: string,
+  sourceId: number,
+  targetId: number,
+  gameId: number,
+): RelationshipKind {
+  if (value !== 'neutral' && value !== 'friends' && value !== 'rivals') {
+    throw new Error(
+      `loadGame: invalid relationship kind ${value} for ${sourceId}->${targetId} in game ${gameId}`,
+    );
   }
   return value;
 }
@@ -524,13 +567,14 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
   const updateColonist = db.prepare(
     `UPDATE colonists
      SET presence_json = ?, job = ?, traits_json = ?, mood = ?, cash = ?, intoxication = ?,
-         backstory = ?, bio_facts_json = ?
+         backstory = ?, bio_facts_json = ?, status = ?
      WHERE id = ? AND game_id = ?`,
   );
   for (const colonist of snapshot.colonists) {
     const presence: PresenceJson = {
       present: colonist.present,
       departsAfterTick: colonist.departsAfterTick,
+      presentTicksToday: colonist.presentTicksToday,
     };
     updateColonist.run(
       JSON.stringify(presence),
@@ -541,6 +585,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
       colonist.intoxication,
       colonist.backstory,
       JSON.stringify(colonist.bioFacts),
+      colonist.status,
       colonist.id,
       snapshot.id,
     );
@@ -550,7 +595,8 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
     `UPDATE tavern
      SET cash = ?, reputation = ?, revenue_today = ?, drinks_today = ?, opening_cash = ?,
          cost_of_goods_today = ?, restock_spend_today = ?, other_income_today = ?,
-         other_expense_today = ?, upkeep = ?, insolvency_since_day = ?
+         other_expense_today = ?, upkeep = ?, insolvency_since_day = ?,
+         unprompted_actions_today = ?
      WHERE game_id = ?`,
   ).run(
     snapshot.tavern.cash,
@@ -564,6 +610,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
     snapshot.tavern.otherExpenseToday,
     snapshot.tavern.upkeep,
     snapshot.tavern.insolvencySinceDay,
+    snapshot.tavern.unpromptedActionsToday,
     snapshot.id,
   );
 
@@ -601,10 +648,11 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
   // Relationships are sparse (docs/10) — upsert whatever edges the snapshot carries. Empty at
   // slice-Chunk-1 (no effects wired yet); the reducer (Chunk 2) is what starts populating this.
   const upsertRelationship = db.prepare(
-    `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note, kind)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (game_id, source_id, target_id)
-     DO UPDATE SET affinity = excluded.affinity, romance = excluded.romance, note = excluded.note`,
+     DO UPDATE SET affinity = excluded.affinity, romance = excluded.romance, note = excluded.note,
+                   kind = excluded.kind`,
   );
   for (const rel of snapshot.relationships) {
     upsertRelationship.run(
@@ -614,6 +662,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
       rel.affinity,
       rel.romance,
       rel.note,
+      rel.kind,
     );
   }
 }

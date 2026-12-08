@@ -69,7 +69,10 @@ function findOrCreateRelationship(
 ): { relationships: SimRelationship[]; index: number } {
   const index = relationships.findIndex((r) => r.source === source && r.target === target);
   if (index >= 0) return { relationships, index };
-  const next = [...relationships, { source, target, affinity: 0, romance: 0, note: null }];
+  const next = [
+    ...relationships,
+    { source, target, affinity: 0, romance: 0, note: null, kind: 'neutral' as const },
+  ];
   return { relationships: next, index: next.length - 1 };
 }
 

@@ -12,7 +12,7 @@ One SQLite database is the entire world. There is no save/load: every applied ch
 ## Tables (Phase 1 baseline plus MVP target)
 
 ```
-games          id, name, created_at, seed, status(active|finished),
+games          id, name, created_at, seed, status(generating|active|finished),
                finished_reason(bankruptcy|null), finished_day(null),
                day, tick, phase(evening|closed), schema_version, settings_json
 colonists      id, game_id, name, age, pronouns, job, wage_rate, cash,
@@ -22,11 +22,12 @@ colonists      id, game_id, name, age, pronouns, job, wage_rate, cash,
 relationships  game_id, source_id, target_id, affinity, romance,
                kind, notes                      (sparse; player is a pseudo-id)
 memories       id, game_id, colonist_id, day, text, importance, tags_json
-diaries        game_id, colonist_id, text, compressed_through_day
+diaries        game_id, colonist_id, opening, entries_json, compressed_through_day,
+               updated_day                      (lazily created)
 tavern         game_id, cash, reputation, revenue_today, drinks_today,
                opening_cash, cost_of_goods_today, restock_spend_today,
                other_income_today, other_expense_today, upkeep,
-               insolvency_since_day(null)
+               insolvency_since_day(null), unprompted_actions_today
 menu_items     game_id, item_key, name, display_order, unit_cost,
                reference_price, price, stock, pending_restock
 economy        game_id, wage_index, supply_cost_index, active_shoves_json
@@ -45,6 +46,12 @@ ai_log         id, game_id, journal_id, task, model, endpoint, attempt,
 pending_day_summaries
                game_id, day, tick, request_json, status, journal_id,
                created_at, completed_at
+cast_generation_batches
+               game_id, batch(1..5), status(pending|failed|complete),
+               archetypes_json, result_json, created_at, completed_at
+pending_diary_compressions
+               game_id, colonist_id, requested_day, through_day, request_json,
+               status(pending|failed|complete), created_at, completed_at
 player         game_id, name, backstory, cash→(tavern.cash), reputation→(tavern)
 migrations     version, applied_at
 ```
@@ -120,6 +127,41 @@ and `unitCost`. New typed payloads are:
 - `solvency_restored { day, cash }`
 - `bankruptcy_declared { day, cash, insolvencySinceDay }`
 
+## Phase 3 migrations and payloads
+
+Three forward-only, explicitly registered migrations (schema 10 → 13):
+
+1. **011 `colonist-memory-foundation`** adds `colonists.status` (default `active`),
+   `relationships.kind` (default `neutral`, with an SQL backfill using `05`'s thresholds),
+   `tavern.unprompted_actions_today` (default 0), and the `diaries` table. `presentTicksToday` lives
+   inside `presence_json` (missing reads as `[]`), so it needs no column.
+2. **012 `cast-generation`** adds `cast_generation_batches`. `games.status` gains the value
+   `generating`; the column has no CHECK constraint.
+3. **013 `diary-compression-queue`** adds `pending_diary_compressions`
+   (primary key `(game_id, colonist_id, requested_day)`).
+
+`diaries.entries_json` is `[{ day, text }]`; `opening` is the compressed earlier span. Rows are
+created lazily, so legacy games start with none. Compression applies only when
+`compressed_through_day < throughDay`, replaces `opening`, drops entries with `day ≤ throughDay`,
+and journals `diary_compressed`.
+
+Existing games keep working: legacy 5-colonist games load with default `status`/`kind`, an empty
+diary set, and a counter of 0; they stay at 5 colonists. A checked-in schema-10 `phase2.db` joins the
+migration corpus (Phase 3 Step 11); `phase0.db` and `phase1.db` continue to upgrade.
+`saveSnapshot` must persist relationship `kind`, and the snapshot merge must carry every new field.
+
+- 2026-12-08 — Phase 3 Step 1 implemented migration 011. Backfill detail: colonist↔colonist edges become
+  `friends`/`rivals` only when both directions meet `05`'s ±40 thresholds; colonist→player edges use
+  their own affinity; player-authored (source 0) edges stay `neutral`. `colonists.status` is persisted by
+  `saveSnapshot` (only `active` exists so far).
+
+New journal types. Bookkeeping (not player-facing): `offscreen_day_simulated`,
+`relationship_kind_changed`, `cast_batch_generated { batch, names }`, `diary_entry_added {
+colonistId, day, text }`, `diary_line_rejected`, `diary_compressed { colonistId, throughDay,
+wordsBefore, wordsAfter }`. Player-facing: `colonist_turned_away`, `cast_generated { colonists: [{
+id, name, job }] }`, `unprompted_action_declined`, `unprompted_action_withdrawn`. `ai_task_failed.task`
+and the beat-brief `class` enum grow as described in `09`.
+
 ## What lives outside the database (allowed exceptions)
 
 Only things that are not world state: app config (endpoint URLs, API keys, task→model map — an env/config file), authored content (event seeds, templates, world bible — shipped with the app, referenced by version in the journal), and the app binary itself. Losing all of these and keeping the DB must lose no world state.
@@ -154,3 +196,12 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
   finite-stock backfill, game-ending fields, typed economy journal payloads, and the close/summary/
   management transaction boundaries above. These extend rather than amend ADR-0002/0003.
 - 2026-12-08 — Phase 2 Step 10: `src/store/fixtures/phase1.db` (schema 6, generated by running the real Phase 1 revision) joins the corpus. Crash-matrix tests inject a failure at every economic transaction seam (tick, plan, restock-receipt/open, close/ledger, payday/index decay, insolvency, bankruptcy, pending/final summary), reopen, resume, and require a world identical to an uninterrupted run. Defect found and fixed: legacy Phase 0 `tick_advanced` journal rows lack `rngPositions`; the journal schema now reads them as `{}` (rows are never rewritten) so end-of-day rendering of old days no longer throws.
+- 2026-12-08 — Phase 3 Step 0 accepted migrations 011–013 (above). The `diaries` sketch's single
+  `text` column is replaced by `opening` + `entries_json`, matching `05`. The bounded journal
+  payload (`GET /api/games/:id` returns only player-facing lines with `day ≥ game.day − 1`, older
+  days on demand) and a typed repository query for the latest day summary are specified in `11`.
+  Cast generation is crash-safe per batch: each batch result commits atomically with its journal row
+  and `ai_log` attempts, and finalization (insert 25 colonists, tavern, menu, economy, schedule the
+  first beat, save RNG positions, set `status = 'active'`) is one idempotent transaction. Tavern,
+  menu, and economy rows are inserted at finalize, not at game creation. The synchronous
+  `STARTER_CAST` path remains the test, dev, and golden path and is not reachable from HTTP.

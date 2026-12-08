@@ -19,6 +19,8 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
         mood: 80,
         cash: 10,
         intoxication: 2,
+        status: 'active' as const,
+        presentTicksToday: [],
         bioFacts: ['fact one', 'fact two'],
       },
       {
@@ -32,10 +34,14 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
         mood: -90,
         cash: 3,
         intoxication: 0,
+        status: 'active' as const,
+        presentTicksToday: [],
         bioFacts: [],
       },
     ],
-    relationships: [{ source: 0, target: 1, affinity: 95, romance: 98, note: null }],
+    relationships: [
+      { source: 0, target: 1, affinity: 95, romance: 98, note: null, kind: 'neutral' as const },
+    ],
     tavern: {
       cash: 200,
       reputation: 8,
@@ -48,6 +54,7 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
       otherExpenseToday: 0,
       upkeep: 0,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: [
       {
@@ -96,7 +103,14 @@ describe('applyEffects — relationship_delta', () => {
       { type: 'relationship_delta', source: 0, target: 2, dimension: 'affinity', amount: 5 },
     ]);
     const rel = result.state.relationships.find((r) => r.source === 0 && r.target === 2);
-    expect(rel).toEqual({ source: 0, target: 2, affinity: 5, romance: 0, note: null });
+    expect(rel).toEqual({
+      source: 0,
+      target: 2,
+      affinity: 5,
+      romance: 0,
+      note: null,
+      kind: 'neutral',
+    });
   });
 });
 
@@ -179,6 +193,8 @@ describe('applyEffects — update_bio_fact', () => {
           mood: 0,
           cash: 10,
           intoxication: 0,
+          status: 'active' as const,
+          presentTicksToday: [],
           bioFacts: ['1', '2', '3', '4', '5', '6', '7', '8'],
         },
       ],
@@ -226,6 +242,7 @@ describe('applyEffects — update_relationship_note', () => {
       affinity: 0,
       romance: 0,
       note: 'first impression',
+      kind: 'neutral' as const,
     });
   });
 });

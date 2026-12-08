@@ -6,6 +6,12 @@
 // (no runtime cycle), same as the store's ColonistRow/SimColonist mirroring elsewhere.
 import type { SimEffect } from './effects.js';
 
+/** Colonist lifecycle status (docs/04). Phase 3 only ever produces 'active'. */
+export type SimColonistStatus = 'active';
+
+/** Relationship kinds produced in Phase 3 (docs/05); richer kinds arrive in Phase 4. */
+export type SimRelationshipKind = 'neutral' | 'friends' | 'rivals';
+
 export interface SimColonist {
   id: number;
   name: string;
@@ -33,6 +39,9 @@ export interface SimColonist {
   intoxication: number;
   /** Currently-true facts, mutated only via the `update_bio_fact` effect (docs/04, Chunk 2). */
   bioFacts: string[];
+  status: SimColonistStatus;
+  /** Ticks (this day) at which the colonist was present; consumed by the off-screen step (docs/03). */
+  presentTicksToday: number[];
 }
 
 export interface SimRelationship {
@@ -45,6 +54,8 @@ export interface SimRelationship {
   romance: number;
   /** AI-authored current texture, length-capped (docs/05); null until first written. */
   note: string | null;
+  /** Derived from thresholds and stored for prompt clarity (docs/05). */
+  kind: SimRelationshipKind;
 }
 
 export interface SimTavern {
@@ -62,6 +73,8 @@ export interface SimTavern {
   otherExpenseToday: number;
   upkeep: number;
   insolvencySinceDay: number | null;
+  /** Unprompted player actions taken this evening; reset by end-of-day (docs/08). */
+  unpromptedActionsToday: number;
 }
 
 export interface SimMenuItem {

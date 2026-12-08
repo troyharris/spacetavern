@@ -38,11 +38,11 @@ The simulation is a pure, deterministic, seeded state machine: `(state, action, 
 3. Pay colonist wages on paydays. This is an external company inflow and never reduces tavern cash.
 4. Evaluate insolvency and bankruptcy from closing tavern cash.
 5. Remove expired economy shoves, decay active contributions, and calculate bounded indices for the next day.
-6. Advance to the next day in `closed` phase and reset its daily tallies. The orchestrator commits this output and pending summary work atomically before making the summary AI call (`02`, `10`). Phase 3 will integrate the coarse off-screen colonist step without changing this economy ordering.
+6. Advance to the next day in `closed` phase and reset its daily tallies. The orchestrator commits this output and pending summary work atomically before making the summary AI call (`02`, `10`). Phase 3 inserts the coarse off-screen colonist step between wages (3) and the solvency check (4) without changing this economy ordering (see Resolved, 2026-12-08).
 
 ## Determinism rules
 
-- Single seeded RNG per game, stream-split by subsystem (arrivals, purchases, scheduler) so adding a draw in one system doesn't shift another's sequence.
+- Single seeded RNG per game, stream-split by subsystem (arrivals, purchases, mood, scheduler; Phase 3 adds `cast` and `offscreen`) so adding a draw in one system doesn't shift another's sequence.
 - The sim never reads the wall clock, environment, or network.
 - AI-originated changes enter the sim only as validated **effects** (`09-AI_CONTRACTS.md`) applied through the same reducer as everything else, atomically, with journal entries.
 - Given the journal (which records applied effects and RNG stream positions), any state is reproducible.
@@ -60,7 +60,7 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 ## Scope tiers
 
 - **Slice:** arrivals/departures/purchases with fixed prices, mood drift, single-beat candidates, ~5 colonists, no off-screen step, no paydays.
-- **MVP:** everything above.
+- **MVP:** everything above, with the Phase 3 scope in Resolved (12 seats, 25-colonist roster, off-screen step, no shifts, no health system).
 - **Future:** health system depth, shift schedules per job, colony population growth, weather/season modifiers.
 
 ## Assumptions
@@ -80,5 +80,31 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 
 ## Unresolved
 
-- Whether colonist shift schedules are modeled at MVP or all colonists are simply "off-shift in the evening."
 - How strongly witness effects (seeing a beat happen) alter non-participants' state deterministically vs. via effects.
+- 2026-12-08 — Phase 3 Step 0 accepted the contracts in `PHASE_3_IMPLEMENTATION_PLAN.md`; the
+  sim-owned parts are recorded here.
+  - **Shift schedules:** none. Every colonist is treated as off-shift in the evening (resolves the
+    open question; per-job shifts stay in the Future tier).
+  - **Tavern capacity:** `TAVERN_SEATS = 12` (`sim/tuning.ts`). Arrival draws keep their current
+    interleaved order, so RNG positions are unchanged when the room is not full. Would-be arrivals
+    (arrival roll succeeded) beyond the free seats are ranked by `roll / p` ascending; the first
+    `freeSeats` are admitted and the rest each emit `colonist_turned_away { colonistId, name }`.
+    A turned-away colonist stays absent this tick and may try again next tick. With 12 or fewer
+    present after admissions, results are byte-identical to the uncapped rule.
+  - **Off-screen daily step:** `runEndOfDay(state, rng)` gains an `rng` and runs a new step after
+    payday wages and before solvency evaluation, on RNG stream `'offscreen'`. It never touches
+    tavern cash. Each present colonist appends the tick to `SimColonist.presentTicksToday`
+    (persisted in `presence_json`; missing reads as `[]`). In order: (1) mood: one draw `r` per
+    colonist in id order, `mood += round((r*2-1)*4) + traitBias + (payday ? 3 : 0)`, clamped
+    −100..100, traitBias melancholy −2, homesick −1, gregarious +1; (2) co-presence: +1 affinity
+    on both directed edges for every colonist pair sharing ≥ 2 `presentTicksToday` ticks (edge
+    created if absent); (3) co-work: one draw per same-job pair in (a < b) order, `r < 0.10` ⇒ +1
+    affinity both edges; (4) decay: a colonist↔colonist edge with 0 < |affinity| ≤ 15 that gained
+    nothing today moves 1 toward 0 (player edges never drift); (5) drift never pushes an edge above
+    +30 and never changes an edge already above +30; (6) clear `presentTicksToday` and recompute
+    relationship kinds (`05`). It emits the bookkeeping entry `offscreen_day_simulated { day,
+moodShifts, relationshipShifts }`. Mood drift runs after the existing end-of-day relax. All
+    constants live in `sim/tuning.ts`. Starter-cast goldens move in the step that adds this; the diff
+    is reviewed, not blessed blindly.
+  - **Health/status:** Phase 3 adds `colonists.status` (`active` only) and no health flags or
+    injuries; the "flags advancing" clause above stays Future.

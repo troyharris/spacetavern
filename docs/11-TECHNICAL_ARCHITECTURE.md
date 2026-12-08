@@ -54,6 +54,8 @@ Dependency direction: `ui → shared ← server → orchestrator → {sim, narra
   game schedules no next beat but keeps a failed final summary retryable.
 - **Between days:** one typed management mutation transactionally replaces the full menu plan. The
   open mutation atomically receives and charges its fixed quote before entering evening phase.
+- **Cast generation (Phase 3):** `POST /api/games` writes the game (`status = 'generating'`), the player, rolled archetypes as five batch rows, and RNG positions in one transaction, returns `{ id }`, then runs the batches sequentially outside transactions, tracked in `inFlight.ts`. A single idempotent transaction finalizes the game. `GET /api/games/:id/setup` reports progress (and resumes a pending, not-in-flight batch); `POST /api/games/:id/setup/retry` retries a failed batch (409 if none failed); `GET /api/games/:id` answers 409 `game_generating` meanwhile.
+- **Background maintenance:** diary compression is a durable queue (`pending_diary_compressions`), started after the daily summary completes, sequential per game, never blocking `openDay`; failures are reset to `pending` once per successful nightly close; the startup integrity check resumes only `pending` rows.
 - **Required-AI failure mode:** configuration is validated before the database opens. If a configured model later fails, deterministic state remains committed but story progress pauses in a persisted retry state. A status chip and task-specific retry control make the failure explicit; no substitute prose is generated (ADR-0007).
 
 ## Configuration
@@ -65,7 +67,7 @@ One required config file + env for secrets: `{ endpoints: {default: {baseUrl, ap
 - AI failures: two bounded attempts, then a persisted player-triggered retry state (`09`).
 - DB failures: fail loud and stop (the world's integrity outranks uptime); WAL + single-writer makes this rare.
 - Crash recovery: transactions guarantee last-committed-tick consistency; startup integrity check verifies pending-beat coherence.
-- Background tasks (diary compression) are queued in-DB, idempotent, retried nightly — never block play.
+- Background tasks (diary compression) are queued in-DB, idempotent, retried nightly — never block play. Cast generation is story-bearing: it keeps explicit player retry (ADR-0007).
 
 ## Distribution & runtime
 
@@ -104,3 +106,24 @@ One required config file + env for secrets: `{ endpoints: {default: {baseUrl, ap
   `sinceDay` and `recoveryDaysRemaining` or is null; and `ending` exposes reason, day, and authored
   player-facing text or is null. Game-list rows add `status`. Canonical shared Zod schemas validate
   every request and response at server and UI boundaries.
+- 2026-12-08 — Phase 3 Step 0 accepted these API and runtime additions (`PHASE_3_IMPLEMENTATION_PLAN.md`):
+  - `POST /api/games/:id/act`, `GET /api/games/:id/setup`, `POST /api/games/:id/setup/retry`,
+    `GET /api/games/:id/personnel`, `GET /api/games/:id/journal?day=N` (shapes in `08`, above, and
+    `12`). All validate through shared zod schemas at both ends.
+  - **Personnel** returns per colonist `id, name, age, pronouns, job, traits, status, present,
+moodWord, bioFacts, backstory, relationshipToKeeper { kind, word }, lastSeenDay, portraitRef:
+null`. It never returns cash, mood number, affinity number, memories, or diary text; it is
+    read-only and available for active and finished games. `moodWord` and `affinityWord` live in
+    `content/glimpses.ts`.
+  - **Bounded journal.** `GET /api/games/:id` returns only player-facing journal lines with `day ≥
+game.day − 1`; `GET /api/games/:id/journal?day=N` returns one day's lines; the log's "Earlier
+    days" control prepends them. `findLatestDaySummary` becomes a typed repository query.
+  - **Config.** `generate_colonist` (strong tier, 60 s) and `compress_diary` (cheap tier, 60 s)
+    join the required startup task list (`src/server/index.ts`, `config.example.json`), making five
+    required tasks. Model names appear only in config files.
+  - **Module placement.** `rollCastArchetypes` is pure sim (`sim/cast.ts`); roster data is passed in
+    from `content/cast-roster.ts`. `buildDaySlice`, prompt budgets, and diary eligibility live in the
+    narrator. The new background runners live in the orchestrator. The dependency direction is
+    unchanged and `sim/` still imports nothing.
+  - **Performance ceilings** (generous, to avoid flakes): `advance` median < 50 ms and p95 < 150 ms
+    with 25 colonists; `GET /api/games/:id` < 200 ms on day 30.

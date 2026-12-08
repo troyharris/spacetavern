@@ -159,6 +159,14 @@ describe('Phase 1 fixture (schema 6: mid-evening game + closed/pending-summary g
       expect(snap.status).toBe('active');
       expect(snap.finishedReason).toBeNull();
       expect(snap.menu.map((m) => m.key)).toEqual(['swill', 'lager', 'imported_spirit']);
+      // Schema 11 defaults: nothing Phase 3 has been written yet.
+      expect(snap.colonists.every((c) => c.status === 'active')).toBe(true);
+      expect(snap.colonists.every((c) => c.presentTicksToday.length === 0)).toBe(true);
+      expect(snap.relationships.every((r) => r.kind === 'neutral')).toBe(true);
+      expect(snap.tavern.unpromptedActionsToday).toBe(0);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM diaries WHERE game_id = ?').get(id)).toEqual({
+        n: 0,
+      });
     }
     expect(loadGame(db, 1)!.phase).toBe('evening');
     expect(loadGame(db, 1)!.tick).toBe(5);

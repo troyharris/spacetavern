@@ -19,6 +19,8 @@ function stateWith(overrides: Partial<SimState>): SimState {
         mood: 40,
         cash: 20,
         intoxication: 3,
+        status: 'active' as const,
+        presentTicksToday: [],
         bioFacts: [],
       },
       {
@@ -32,6 +34,8 @@ function stateWith(overrides: Partial<SimState>): SimState {
         mood: -40,
         cash: 10,
         intoxication: 0,
+        status: 'active' as const,
+        presentTicksToday: [],
         bioFacts: [],
       },
     ],
@@ -48,6 +52,7 @@ function stateWith(overrides: Partial<SimState>): SimState {
       otherExpenseToday: 0,
       upkeep: 0,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: [
       {

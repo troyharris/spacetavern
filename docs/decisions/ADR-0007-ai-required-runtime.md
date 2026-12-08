@@ -48,3 +48,12 @@ model or prose fallbacks.**
 - The worst-case automatic call count is two attempts per task invocation; later retries are
   explicit player actions.
 - ADR-0004's fallback-model configuration and ADR-0005's fallback attempt are superseded.
+
+## Clarification
+
+- 2026-12-08 — Background maintenance tasks (Phase 3's `compress_diary`) are not story-bearing: their
+  failure is journaled as `ai_task_failed` but never pauses play, and they retry automatically once
+  per successful nightly close, bounded and invisibly to the story, with no substitute output.
+  Story-bearing tasks (`narrate_beat`, `resolve_player_action`, `daily_summary`, and cast
+  generation's `generate_colonist`) keep the explicit player-retry rule above and never substitute
+  prose.

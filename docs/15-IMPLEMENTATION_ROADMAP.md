@@ -1,6 +1,6 @@
 # 15 — Implementation Roadmap
 
-Status: Active v0.4 (Phases 1 and 2 complete; Phase 3 next)
+Status: Active v0.5 (Phases 1 and 2 complete; Phase 3 in progress)
 
 Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
@@ -29,6 +29,8 @@ Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays,
 **Exit:** balance runs green across strategies; a deliberate slumlord run goes bankrupt in-fiction with warnings; a competent run survives index shoves.
 
 ## Phase 3 — The colony (full cast + memory)
+
+**Status: In progress — contract accepted 2026-12-08 (Step 0).** Contracts and session boundaries are in `PHASE_3_IMPLEMENTATION_PLAN.md`; implementation proceeds from Step 1 in order. One scheduled beat per evening stays; the full scheduler is Phase 4.
 
 Cast generation task (25 colonists, validated), off-screen daily simulation, memory hierarchy in full (memories with decay, diaries, nightly lines, compression background task), personnel files UI, spotlight rotation, unprompted player actions with soft cap.
 
@@ -72,3 +74,4 @@ Required-AI setup/error polish, AI-status chip, accessibility baseline, settings
 
 - 2026-08-08 — Phase 1 playtests did not call for cast breadth before stakes. The documented
   order stands: Phase 2 economy next, then Phase 3 cast and memory breadth.
+- 2026-12-08 — Phase 3 Step 0 published the accepted contracts into `03`–`05`, `06`–`14`, ADR-0005, and ADR-0007, and moved the resolved open questions out of `OPEN_QUESTIONS.md`. Phase 2's closeout (`playtests/PHASE_2_CLOSEOUT.md`, verdict Pass) is the entry gate.

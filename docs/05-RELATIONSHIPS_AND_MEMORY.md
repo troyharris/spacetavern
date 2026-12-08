@@ -50,7 +50,7 @@ The narrator only ever sees hot (+ sometimes warm) context, so contradictions wi
 ## Scope tiers
 
 - **Slice:** player↔colonist edges only, affinity only; memories without decay; no diary (journal + hot facts suffice for one evening).
-- **MVP:** full edge model incl. romance scores, diary pipeline, memory decay, colonist↔colonist edges.
+- **MVP:** full edge model incl. romance scores, diary pipeline, memory decay, colonist↔colonist edges. Phase 3 delivers the diary pipeline, decay, colonist↔colonist edges, and the `neutral`/`friends`/`rivals` kinds; romance scores and the rest of the kind vocabulary arrive in Phase 4.
 - **Future:** marriages (player and colonist-pairs), families, grief webs after deaths, rivalry arcs with multi-day scheduled callbacks.
 
 ## Assumptions
@@ -60,6 +60,28 @@ The narrator only ever sees hot (+ sometimes warm) context, so contradictions wi
 
 ## Unresolved
 
-- Whether `kind` thresholds are symmetric (both directions required) for `friends`/`rivals`.
-- Exact importance-decay schedule.
-- Whether the player can read colonist diaries verbatim (transparency vs. mystery — leaning: player sees bio_facts and relationship kinds, not private diaries; flagged for playtest).
+- None for the Phase 3 scope (see Resolved). Romance, `lovers`/`partners`/`married`/`estranged`/`family` kinds, and `notes` remain Phase 4+.
+- 2026-12-08 — Phase 3 Step 0 (contracts in `PHASE_3_IMPLEMENTATION_PLAN.md`):
+  - **Kinds (resolves symmetry).** Phase 3 produces only `neutral`, `friends`, `rivals`, via pure
+    `deriveKind` in `sim/relationships.ts`. Colonist↔colonist kinds are symmetric: `friends` when
+    both directions have affinity ≥ 40, `rivals` when both ≤ −40, and both directed edges store the
+    same kind. Hysteresis: an existing kind is kept until either direction's affinity is inside
+    ±30, then it becomes `neutral`. Colonist→player edges use their own affinity only with the same
+    thresholds and hysteresis. Kinds are recomputed after `applyEffects` and after the off-screen
+    step; each change emits the bookkeeping entry `relationship_kind_changed { source, target,
+from, to }`. The AI cannot set a kind. `lovers`, `partners`, `married`, `estranged`, `family`
+    are reserved and never produced before Phase 4. The off-screen drift rules are in `03`.
+  - **Memory decay (resolves the schedule).** `effectiveImportance(importance, ageDays)` in
+    `sim/memory.ts`: importance 5 never decays; importance 4, 3, 2, 1 lose 1 point every 60, 30,
+    14, 7 days, floor 0. Effective 0 leaves hot context; rows are never deleted. Hot memories rank
+    by effective importance desc, day desc, id desc; K = 5. The store query stays bounded
+    (`importance = 5 OR day > currentDay − 240`, `LIMIT 50` per colonist) and JS ranks the result.
+  - **Diary transparency (resolves the question): hidden.** The player never sees diary text; diaries
+    are prompt context only, for beat participants, under the heading `Diary (private context;
+never quote):`. Personnel files show bio facts and relationship words only.
+  - **Diary mechanics.** Table shape in `10`: `opening` + `entries_json` replace the single `text`
+    column. Nightly lines come from `daily_summary` (`09`); at 800 words (`DIARY_MAX_WORDS`) a
+    background `compress_diary` keeps the newest ≤ 400 words (`DIARY_KEEP_RECENT_WORDS`) verbatim and
+    folds the rest into an opening ≤ 900 chars. Compression is idempotent, never blocks play, and
+    retries nightly (ADR-0007 clarification).
+  - **Casting.** Spotlight rotation weights are in `07`.

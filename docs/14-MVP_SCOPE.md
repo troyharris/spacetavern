@@ -72,3 +72,7 @@ Economy dynamics (prices/stock/upkeep/paydays/indices), bankruptcy, colonist↔c
 ## Unresolved
 
 - Whether MVP ships with one authored colony flavor or light seed variation (colony/company names).
+
+## Resolved (dated)
+
+- 2026-12-08 — Phase 3 Step 0 settled the MVP cast and memory scope (`PHASE_3_IMPLEMENTATION_PLAN.md`): 12 tavern seats, no shift schedules (everyone off-shift in the evening), a coarse off-screen daily step, `neutral`/`friends`/`rivals` kinds, memory decay, hidden diaries with nightly compression, spotlight rotation, unprompted actions with a 6-per-evening soft cap, and personnel files without diary text. One scheduled beat per evening remains until Phase 4. Legacy 5-colonist games stay at 5.

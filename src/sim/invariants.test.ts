@@ -57,6 +57,8 @@ function freshCast(): SimColonist[] {
       mood: 20,
       cash: 45,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [],
     },
     {
@@ -70,6 +72,8 @@ function freshCast(): SimColonist[] {
       mood: -10,
       cash: 30,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [],
     },
     {
@@ -83,6 +87,8 @@ function freshCast(): SimColonist[] {
       mood: 5,
       cash: 50,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [],
     },
     {
@@ -96,6 +102,8 @@ function freshCast(): SimColonist[] {
       mood: -5,
       cash: 60,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [],
     },
     {
@@ -109,6 +117,8 @@ function freshCast(): SimColonist[] {
       mood: -20,
       cash: 25,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [],
     },
   ];
@@ -133,6 +143,7 @@ function freshState(): SimState {
       otherExpenseToday: 0,
       upkeep: 18,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: finiteMenu(),
     economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },

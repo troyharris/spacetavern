@@ -25,6 +25,8 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       cash: c.cash,
       intoxication: c.intoxication,
       bioFacts: c.bioFacts,
+      status: c.status,
+      presentTicksToday: [...c.presentTicksToday],
     })),
     relationships: snapshot.relationships.map((r) => ({
       source: r.sourceId,
@@ -32,6 +34,7 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       affinity: r.affinity,
       romance: r.romance,
       note: r.note,
+      kind: r.kind,
     })),
     tavern: {
       cash: snapshot.tavern.cash,
@@ -45,6 +48,7 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       otherExpenseToday: snapshot.tavern.otherExpenseToday,
       upkeep: snapshot.tavern.upkeep,
       insolvencySinceDay: snapshot.tavern.insolvencySinceDay,
+      unpromptedActionsToday: snapshot.tavern.unpromptedActionsToday,
     },
     menu: snapshot.menu.map((m) => ({ ...m })),
     economy: {
@@ -79,6 +83,8 @@ export function mergeStateIntoSnapshot(
         cash: c.cash,
         intoxication: c.intoxication,
         bioFacts: c.bioFacts,
+        status: c.status,
+        presentTicksToday: [...c.presentTicksToday],
       };
     }),
     relationships: state.relationships.map((r) => ({
@@ -87,6 +93,7 @@ export function mergeStateIntoSnapshot(
       affinity: r.affinity,
       romance: r.romance,
       note: r.note,
+      kind: r.kind,
     })),
     tavern: {
       cash: state.tavern.cash,
@@ -100,6 +107,7 @@ export function mergeStateIntoSnapshot(
       otherExpenseToday: state.tavern.otherExpenseToday,
       upkeep: state.tavern.upkeep,
       insolvencySinceDay: state.tavern.insolvencySinceDay,
+      unpromptedActionsToday: state.tavern.unpromptedActionsToday,
     },
     menu: state.menu.map((item) => ({ ...item })),
     economy: {

@@ -10,7 +10,7 @@ This is the load-bearing wall: every AI interaction in the game goes through a t
 | ------------------------ | --------------------------------------------- | ------------------------------------------- | --------------------------------------- | ------------ |
 | `narrate_beat`           | write a beat that resolves autonomously       | beat brief + hot context                    | narration + effects                     | strong       |
 | `resolve_player_action`  | interpret & resolve free text                 | beat/room brief + player text + hot context | narration + stance + effects            | strong       |
-| `daily_summary`          | end-of-day recap + diary lines                | day's journal slice                         | summary + per-colonist diary lines      | mid/cheap    |
+| `daily_summary`          | end-of-day recap + diary lines                | day's journal slice + `diaryColonists`      | summary + per-colonist diary lines      | mid/cheap    |
 | `generate_colonist`      | new-game cast (MVP) / replacements (post-MVP) | archetype seed + colony context             | backstory + bio_facts + name candidates | strong       |
 | `draft_player_backstory` | optional at game start                        | player's prompts                            | backstory text                          | strong       |
 | `compress_diary`         | background memory maintenance                 | overflowing diary                           | compressed opening span                 | cheap        |
@@ -86,7 +86,7 @@ Use the endpoint's JSON-schema/structured-output mode where available; degrade t
 ## Scope tiers
 
 - **Slice:** `resolve_player_action`, `narrate_beat`, `daily_summary`; effect vocabulary minus `push_economy_index`/`set_flag`; full validation ladder; fixtures for the four worked examples in `08`.
-- **MVP:** all tasks, full vocabulary, persisted retry states, and polished AI error/status UX.
+- **MVP:** all tasks, full vocabulary, persisted retry states, and polished AI error/status UX. Phase 3 adds `generate_colonist` and `compress_diary` and diary lines on `daily_summary`; `draft_player_backstory` stays Phase 4.
 - **Future:** high-tier death/departure contract, multi-turn beat conversations, streaming narration.
 
 ## Assumptions
@@ -110,3 +110,45 @@ Use the endpoint's JSON-schema/structured-output mode where available; degrade t
 ## Unresolved
 
 - Structured-output capability detection vs. explicit per-endpoint config (leaning: explicit config).
+- 2026-12-08 — Phase 3 Step 0 accepted these contracts (`PHASE_3_IMPLEMENTATION_PLAN.md`):
+  - **`generate_colonist` (strong, 60 s).** Runs as 5 sequential batches of 5 colonists. The request
+    carries the world bible, the batch's 5 archetypes (id, job, age, pronouns, traits,
+    `archetypeHint`), the player's name, and the names already taken. Response `{ colonists: [{ slot
+1..5, nameCandidates: string[1..3], backstory, bioFacts: string[2..4] }] }`. Validation: exactly
+    one entry per slot with unique slots; each candidate matches `^[A-Za-zÀ-ÿ' -]{2,24}$`; the
+    chosen name is the first candidate unique (case-insensitive) against names already taken,
+    earlier names in the batch, and the player's name, and if none is unique the response fails;
+    backstory 80–180 words; each bio fact ≤ 120 chars; tone rules in the prompt. The ordinary retry
+    ladder applies per batch; after it the batch is marked `failed`, `ai_task_failed` is journaled,
+    generation stops, and the game stays `generating` behind explicit retry. The AI never sets
+    stats, jobs, traits, wages, or cash.
+  - **`daily_summary` diary lines.** Task-specific schema `{ narration, effects: [] (max 0),
+diaryLines: [{ colonistId, text ≤ 280 chars }] }`. The request lists `diaryColonists: [{id,
+name}]` (everyone with activity that day: arrived, turned away, ordered, stock_out, beat
+    participant, memory added, effect target; pure narrator function `diaryEligibleColonists`).
+    Each line's `colonistId` must be eligible, at most one line per colonist; invalid or extra lines
+    are dropped and audited as `diary_line_rejected { colonistId, reason }`; if more than 50% of
+    supplied lines are invalid the whole response fails into the normal retry ladder; missing
+    lines are allowed. Old pending rows read `diaryColonists` as `[]`.
+  - **`compress_diary` (cheap, 60 s).** Request `{ colonistId, throughDay, openingBefore,
+entriesToCompress }`; response `{ opening: string ≤ 900 chars }`. Applying is idempotent and
+    happens only if `compressed_through_day < throughDay`.
+  - **`resolve_player_action` brief class `unprompted`** is added for unprompted actions (`08`).
+  - **Diary in prompts.** Beat participants only, as a section headed `Diary (private context; never
+quote):` with opening + entries. Never shown to the player.
+  - **Prompt budgets.** `PROMPT_BUDGET_CHARS` on the user prompt: `narrate_beat` /
+    `resolve_player_action` 16,000; `daily_summary` 14,000; `generate_colonist` 8,000;
+    `compress_diary` 8,000. A deterministic guard trims oldest diary entries first, then the diary
+    opening, then lowest-effective-importance memories beyond the top 3; it never trims sim facts,
+    the menu, or the player's text. Tests assert no prompt exceeds its budget; a measured baseline
+    already over budget is reported, not papered over by raising the budget. `roomOccupants` is
+    bounded by the 12 seats. The day slice moves to the narrator (`buildDaySlice`) and collapses
+    arrivals, departures, orders, and turned-away entries into one tally line per colonist while
+    keeping beat, summary, ledger, and economy lines verbatim.
+  - **Background retry.** Background maintenance tasks (`compress_diary`) retry nightly, bounded
+    and invisibly to the story (ADR-0007 clarification); story-bearing tasks keep explicit player
+    retry. Phase 3 config adds both new tasks to the required startup task list.
+  - **Call accounting** is in ADR-0005's dated note.
+  - **Bookkeeping.** `ai_task_failed.task` adds `generate_colonist` and `compress_diary`. Extra
+    keys on the non-strict envelope are stripped silently, so each new field is declared in its
+    task-specific schema, never added informally.

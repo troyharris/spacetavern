@@ -14,7 +14,7 @@ Text-only at MVP (`decisions/ADR-0006-portraits-deferred.md`), styled as a 1980s
 ## Screen inventory (MVP)
 
 1. **Games list** — continue/new/finished games (finished remain browsable).
-2. **New game** — name, backstory (write or AI-draft), colony seed reveal.
+2. **New game** — name, backstory (write or AI-draft), colony seed reveal. In Phase 3 creating a game continues to a **Generating** screen (see Resolved).
 3. **The Bar (main screen)** — the whole evening happens here:
    - _Evening log_ (center): timestamped feed — ambient lines, arrivals/orders, narrated beats. Never empty per tick (pillar P3).
    - _Room panel_ (side): who's present now, one-line state glimpses ("Okafor — third drink, quiet tonight").
@@ -28,7 +28,7 @@ Text-only at MVP (`decisions/ADR-0006-portraits-deferred.md`), styled as a 1980s
    the complete plan before opening. Controls remain disabled while the summary is pending or a
    save/open request is in flight, and input errors retain the player's edits.
 5. **Personnel files** — roster; per colonist: stats the player may see, bio_facts, relationship kind toward player, portrait slot. (What's hidden is a design lever — see `05` unresolved.)
-6. **Settings** — endpoint/config status, per-task model display; minimal (anti-pillar: config sprawl).
+6. **Settings** — endpoint/config status, per-task model display; minimal (anti-pillar: config sprawl). Delivered in Phase 5, not Phase 3.
 
 ## Interaction principles
 
@@ -66,7 +66,7 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
 
 - Font selection (licensing for bitmap fonts) and final palette values.
 - Teletype-by-default vs. instant-text-by-default (playtest).
-- How much colonist state the room panel reveals (interacts with `05` transparency question).
+- Final palette and font choices (above) are the only open UI items; the room panel and personnel disclosure rules are settled (see Resolved).
 
 ## Resolved (dated)
 
@@ -85,3 +85,22 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
   (`PLAYER_FACING_JOURNAL_TYPES`) because the ledger panel owns that data; the journal row and its
   template remain for the audit trail and the summary brief. Space/Enter hotkeys ignore focused
   buttons, selects, inputs and the plan form.
+- 2026-12-08 — Phase 3 Step 0 accepted the UI contracts (`PHASE_3_IMPLEMENTATION_PLAN.md`):
+  - **Personnel files** (new `Personnel.tsx`): a list and a file view per colonist showing name, age,
+    pronouns, job, traits, status, a mood word, bio facts, backstory, the colonist's relationship to
+    the keeper as kind plus a word, and last-seen day. No cash, mood number, affinity number,
+    memories, or diary text appear: **diaries are hidden** (resolves `05`'s transparency question).
+    The portrait slot renders the placeholder `NO IMAGE ON FILE`. It opens from the headers of the
+    Bar and between-days screens and from room-panel names; Escape returns to the previous screen;
+    it is keyboard-first and usable at about 375 px.
+  - **Room panel** lists only present colonists (at most 12 seats) plus a line "N others elsewhere on
+    the station" (resolves the room-panel disclosure question).
+  - **Generating screen** (`Generating.tsx`): after creating a game it polls setup every ~800 ms,
+    shows "Registering colonists… batch N of 5", offers Retry on failure, and routes to the Bar when
+    the game is active. The games list renders `[GENERATING]` rows.
+  - **Bar input** is enabled whenever unprompted actions are allowed (`08`), placeholder "Say or do
+    something…", with no counter or meter. An unprompted beat that failed offers **Withdraw** in
+    place of "Let it pass".
+  - **Log history:** the log opens on the last two days and an "Earlier days" control fetches and
+    prepends prior days (`11`).
+  - **Settings** remains Phase 5; the screen inventory above is otherwise unchanged.

@@ -7,24 +7,19 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
 ### Design
 
 - [ ] Should decision beats time out (auto-"let it pass" after N ticks) or wait indefinitely? (`08`)
-- [ ] Player transparency: can the player read colonist diaries, or only bio facts + relationship kinds? (mystery vs. information) (`05`, `12`)
 - [ ] Do global colony events demand immediate decisions at MVP, or are they news-only until post-MVP? (`07`)
 - [ ] Cap on simultaneously live follow-ups (proposal: 5). (`07`)
 - [ ] Romance orientation/preferences: explicit generated fields or narrator-implicit within tone rules? (`04`, `05`)
-- [ ] Are `kind` threshold transitions symmetric (require both directions)? (`05`)
-- [ ] How does the unprompted-action soft cap present in-fiction without feeling like a meter? (`08`)
 - [ ] MVP colony flavor: one authored setting or light seeded variation? (`00`, `14`)
 
 ### Technical
 
 - [ ] Structured output: explicit per-endpoint config vs. capability detection (leaning: explicit config). (`09`)
 - [ ] Streaming narration post-slice: worth it once beats stream token-by-token, or does polling stay good enough through MVP? (`09`, `11`)
-- [ ] Shift schedules: modeled at MVP, or all colonists off-shift in the evening? (`03`)
 - [ ] Witness effects: how much is deterministic vs. effect-driven? (`03`)
 
 ### Tuning (expected to be resolved by slice/Phase-2 iteration, not debate)
 
-- [ ] Memory importance-decay schedule. (`05`)
 - [ ] Candidate-weight formula for the scheduler. (`07`)
 
 ## Deferred ideas (parking lot — no commitment implied)
@@ -62,3 +57,4 @@ A living document — edit freely, triage at every phase boundary (`15-IMPLEMENT
   007–010 and the Phase 1 compatibility backfill; the typed journal/API/UI contracts; and five
   measurable balance gates. These decisions are published in `02`, `03`, `04`, `06`, `09`, `10`,
   `11`, `12`, and `13`; the accepted session plan is `PHASE_2_IMPLEMENTATION_PLAN.md`.
+- 2026-12-08 — Phase 3 Step 0 resolved five questions, moved into their owning specs: diaries are hidden from the player (`05`, `12`); colonist↔colonist `friends`/`rivals` kinds are symmetric, with hysteresis (`05`); the unprompted soft cap is an authored fatigue line with no visible meter (`08`); there are no shift schedules, everyone is off-shift in the evening (`03`); the memory decay schedule is 60/30/14/7 days per point for importance 4/3/2/1 with importance 5 permanent (`05`). Also decided: 12 tavern seats (`03`), 5 sequential generation batches of 5 (`09`, `11`).

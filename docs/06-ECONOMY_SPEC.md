@@ -199,3 +199,12 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   `inventory_adjusted { requested, applied, ... source }` immediately before its `effect_applied`. An
   unknown item key is dropped by the narrator validator (when the menu is supplied) and is a sim no-op.
   `effects/v1` is unchanged.
+- 2026-12-08 — Phase 3 Step 0: the tavern has **12 seats** (`03`); arrivals past capacity are turned
+  away. `JOB_ITEM_BONUS` (data in `sim/tuning.ts`) replaces the hard-coded job branch in the item
+  weight: hauler, welder, driller, mechanic → +2 cheap; admin, med-tech, geologist → +2 premium;
+  botanist, comms → +2 standard. The five starter-cast jobs keep exactly today's mapping. All five
+  Phase 2 balance gates must also pass for rolled 25-colonist casts (one cast per seed); for those
+  casts the price-response arrival comparison counts arrival **attempts** (admitted plus turned
+  away) because capacity truncates admissions. Tuning moves data only; any gate revision follows
+  the Phase 2 rule (evidence here and in `13`, keeper acceptance). Mood drift from the off-screen
+  step (`03`) can shift arrivals and orders; Phase 3 Step 5 re-tunes and reports the numbers.

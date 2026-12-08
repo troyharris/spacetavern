@@ -68,3 +68,12 @@ If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACT
 ## Resolved (dated)
 
 - 2026-08-08 — Daily-summary foreshadowing becomes mechanically grounded when the full follow-up scheduler lands in Phase 4: specific promised continuations must correspond to persisted live follow-ups, and eligible follow-ups must actually re-enter scheduling. Phase 1 summaries remain recap-only and cannot schedule work.
+- 2026-12-08 — Phase 3 Step 0: **one scheduled beat per evening stays.** The full scheduler (2–4
+  beats, colonist↔colonist beats, intervention windows, follow-up consumption, global events,
+  authored-seed breadth) is Phase 4. Phase 3 adds spotlight rotation to casting: hints still filter
+  first (fallback to all present colonists unchanged), then each eligible colonist gets weight
+  `max(0.1, min(1, (day − lastFeaturedDay) / 3)) / (1 + featuresInLast7Days)`, with weight 1 for a
+  never-featured colonist. The pick reuses the existing single `'scheduler'` roll via
+  `weightedPick`, so no new RNG draw is added. Features are counted from the `beats` table and
+  unprompted beats never count. Unprompted actions create a beat with `seed_id = 'unprompted'` and
+  brief class `unprompted` (`08`); they are not scheduler output.

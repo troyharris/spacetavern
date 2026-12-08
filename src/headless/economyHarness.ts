@@ -84,6 +84,8 @@ export function initialState(tuning: EconomyTuning = BASELINE_TUNING): SimState 
       mood: seed.mood,
       cash: seed.cash,
       intoxication: 0,
+      status: 'active' as const,
+      presentTicksToday: [],
       bioFacts: [...seed.bioFacts],
     })),
     relationships: [],
@@ -99,6 +101,7 @@ export function initialState(tuning: EconomyTuning = BASELINE_TUNING): SimState 
       otherExpenseToday: 0,
       upkeep: tuning.upkeep,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: tuning.menu.map((item) => ({
       key: item.key,

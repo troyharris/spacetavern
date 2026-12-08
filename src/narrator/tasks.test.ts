@@ -24,6 +24,8 @@ function presentColonist(id: number, overrides: Partial<SimColonist> = {}): SimC
     mood: seed.mood,
     cash: seed.cash,
     intoxication: 0,
+    status: 'active' as const,
+    presentTicksToday: [],
     bioFacts: seed.bioFacts,
     ...overrides,
   };
@@ -36,7 +38,14 @@ function fixtureState(): SimState {
     phase: 'evening',
     colonists: [presentColonist(1), presentColonist(2, { present: false })],
     relationships: [
-      { source: 1, target: 0, affinity: 15, romance: 0, note: 'still tense from the card game' },
+      {
+        source: 1,
+        target: 0,
+        affinity: 15,
+        romance: 0,
+        note: 'still tense from the card game',
+        kind: 'neutral' as const,
+      },
     ],
     tavern: {
       cash: 220,
@@ -50,6 +59,7 @@ function fixtureState(): SimState {
       otherExpenseToday: 0,
       upkeep: 18,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: [
       {

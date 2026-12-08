@@ -79,8 +79,32 @@ Mature-but-tasteful (`01-DESIGN_PILLARS.md`, tone pillar): violence, death, grie
 ## Unresolved
 
 - Whether decision beats can time out (auto-`let it pass` after N ticks) or wait indefinitely.
-- Exact fatigue/cap presentation so it never feels like a meter.
 
 ## Resolved (dated)
 
 - 2026-08-08 — One-shot action resolutions, including deflections, must close the beat and return control to the tick loop. They never ask what the keeper does next or say that someone awaits another response. A Phase 1 playtest exposed the false affordance when a resolution ended with “awaits your response” after the UI had correctly closed input.
+- 2026-12-08 — Phase 3 Step 0 accepted the unprompted-action contract (resolves the fatigue
+  presentation question):
+  - **Route:** `POST /api/games/:id/act { text }` (trimmed, 1..500 chars) → `actResponse {
+outcome: 'resolving' | 'declined', game, journal, pendingBeat }`. Allowed only when the game is
+    active, phase `evening`, tick < 8, and no beat is live; otherwise 409 with reason
+    `beat_pending`, `evening_over`, or `game_finished`.
+  - **Cap:** `beginUnpromptedAction(state)` increments `tavern.unpromptedActionsToday` (reset at end
+    of day) and reports whether the action was within `UNPROMPTED_ACTIONS_PER_EVENING = 6`.
+  - **Within the cap:** one transaction creates a beat (`seed_id = 'unprompted'`, brief class
+    `unprompted`, status `resolving`), with participants = present colonists named in the text
+    (case-insensitive whole-word match on name, at most 3, possibly none), stores the input, and
+    journals `player_acted { beatId, text }`; then the existing `runBeatResolution` runs. The
+    authored situation line is "The keeper does something unprompted while the room carries on."
+    The brief carries participants' hot context, the room occupants, and the menu with exact
+    prices. A failed resolution returns to `awaiting_input` with the text retained.
+  - **Withdraw:** on an unprompted beat awaiting input after a failure, "Let it pass" becomes
+    **Withdraw**: no AI call, the beat becomes `expired`, `unprompted_action_withdrawn { beatId }` is
+    journaled, and the counter is not refunded.
+  - **Over the cap:** no beat and no AI call. The game journals `unprompted_action_declined { text,
+line }` where `line` comes from an authored `FATIGUE_LINES` pool (≥ 8 lines, `cyclePick`, e.g.
+    "The night's getting on; the bar needs tending."). Both new entries are player-facing.
+  - **UI:** the input bar is enabled whenever these rules allow typing, placeholder "Say or do
+    something…". No counter or meter is shown. Decision-beat prompting is unchanged.
+  - Scheduled beats stay at one per evening in Phase 3 (`07`). Unprompted actions never count as
+    spotlight features.

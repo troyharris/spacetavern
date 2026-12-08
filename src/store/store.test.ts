@@ -33,6 +33,8 @@ import { migration005PendingDaySummaries } from './migrations/005-pending-day-su
 import { migration006AiLogAttempts } from './migrations/006-ai-log-attempts.js';
 import { migration007EconomyFoundation } from './migrations/007-economy-foundation.js';
 import { migration008DailyLedgers } from './migrations/008-daily-ledgers.js';
+import { migration009FiniteMenu } from './migrations/009-finite-menu.js';
+import { migration010GameEndings } from './migrations/010-game-endings.js';
 
 const BASE_PLAYER = { name: 'Keeper', backstory: '' };
 const BASE_TAVERN = { cash: 200, reputation: 0 };
@@ -133,6 +135,7 @@ describe('migrations', () => {
       { version: 8, name: 'daily-ledgers' },
       { version: 9, name: 'finite-menu' },
       { version: 10, name: 'game-endings' },
+      { version: 11, name: 'colonist-memory-foundation' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -170,6 +173,7 @@ describe('migrations', () => {
         otherExpenseToday: 0,
         upkeep: 18,
         insolvencySinceDay: null,
+        unpromptedActionsToday: 0,
       });
       expect(snapshot?.menu).toEqual([
         {
@@ -438,7 +442,11 @@ describe('migrations', () => {
 
     const durableBefore = {
       rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
-      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      relationships: db
+        .prepare(
+          'SELECT game_id, source_id, target_id, affinity, romance, note FROM relationships WHERE game_id = 42',
+        )
+        .all(),
       journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
       pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
     };
@@ -446,7 +454,7 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(10);
+    expect(snapshot.schemaVersion).toBe(11);
     expect(snapshot.status).toBe('active');
     expect(snapshot.finishedReason).toBeNull();
     expect(snapshot.finishedDay).toBeNull();
@@ -496,11 +504,16 @@ describe('migrations', () => {
       otherExpenseToday: 0,
       upkeep: 18,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     });
     expect(snapshot.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
     expect({
       rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
-      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      relationships: db
+        .prepare(
+          'SELECT game_id, source_id, target_id, affinity, romance, note FROM relationships WHERE game_id = 42',
+        )
+        .all(),
       journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
       pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
     }).toEqual(durableBefore);
@@ -534,7 +547,11 @@ describe('migrations', () => {
     expect(loadGame(db, 42)).toEqual(snapshot);
     expect({
       rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
-      relationships: db.prepare('SELECT * FROM relationships WHERE game_id = 42').all(),
+      relationships: db
+        .prepare(
+          'SELECT game_id, source_id, target_id, affinity, romance, note FROM relationships WHERE game_id = 42',
+        )
+        .all(),
       journal: db.prepare('SELECT * FROM journal WHERE game_id = 42').all(),
       pending: db.prepare('SELECT * FROM pending_day_summaries WHERE game_id = 42').all(),
     }).toEqual({
@@ -543,6 +560,175 @@ describe('migrations', () => {
       journal: durableBefore.journal,
       pending: durableBefore.pending,
     });
+  });
+});
+
+describe('migration 011 colonist-memory-foundation', () => {
+  function migrateThroughSchema10(db: ReturnType<typeof openDb>): void {
+    const upToTen = [
+      ...PHASE_1_MIGRATIONS,
+      migration007EconomyFoundation,
+      migration008DailyLedgers,
+      migration009FiniteMenu,
+      migration010GameEndings,
+    ];
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)',
+    );
+    for (const migration of upToTen) {
+      migration.up(db);
+      db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        'test',
+      );
+    }
+  }
+
+  function insertEdge(
+    db: ReturnType<typeof openDb>,
+    source: number,
+    target: number,
+    affinity: number,
+  ): void {
+    db.prepare(
+      'INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note) VALUES (1, ?, ?, ?, 0, NULL)',
+    ).run(source, target, affinity);
+  }
+
+  function kindOf(db: ReturnType<typeof openDb>, source: number, target: number): string {
+    return (
+      db
+        .prepare(
+          'SELECT kind FROM relationships WHERE game_id = 1 AND source_id = ? AND target_id = ?',
+        )
+        .get(source, target) as { kind: string }
+    ).kind;
+  }
+
+  it('adds the columns and table with Phase 2-preserving defaults', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const columns = (table: string) =>
+      (
+        db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; dflt_value: string }[]
+      ).reduce((acc, c) => ({ ...acc, [c.name]: c.dflt_value }), {} as Record<string, string>);
+    expect(columns('colonists')['status']).toBe("'active'");
+    expect(columns('relationships')['kind']).toBe("'neutral'");
+    expect(columns('tavern')['unprompted_actions_today']).toBe('0');
+    expect(Object.keys(columns('diaries'))).toEqual([
+      'game_id',
+      'colonist_id',
+      'opening',
+      'entries_json',
+      'compressed_through_day',
+      'updated_day',
+    ]);
+  });
+
+  it('backfills friend/rival kinds with symmetric colonist edges and own-affinity player edges', () => {
+    const db = openDb(':memory:');
+    migrateThroughSchema10(db);
+    db.prepare(
+      `INSERT INTO games (id, name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
+       VALUES (1, 'Legacy', 'x', 1, 'active', 1, 0, 'evening', 10, '{}')`,
+    ).run();
+    // mutual friends (both >= 40), one-sided friend, mutual rivals, one-sided rival, boundary 39
+    insertEdge(db, 1, 2, 40);
+    insertEdge(db, 2, 1, 55);
+    insertEdge(db, 1, 3, 70);
+    insertEdge(db, 3, 1, 39);
+    insertEdge(db, 2, 3, -40);
+    insertEdge(db, 3, 2, -90);
+    insertEdge(db, 4, 5, -80);
+    insertEdge(db, 5, 4, -10);
+    // colonist -> player uses its own affinity; player -> colonist edges stay neutral
+    insertEdge(db, 1, 0, 41);
+    insertEdge(db, 2, 0, -41);
+    insertEdge(db, 3, 0, 39);
+    insertEdge(db, 0, 1, 99);
+
+    runMigrations(db);
+
+    expect(kindOf(db, 1, 2)).toBe('friends');
+    expect(kindOf(db, 2, 1)).toBe('friends');
+    expect(kindOf(db, 1, 3)).toBe('neutral');
+    expect(kindOf(db, 3, 1)).toBe('neutral');
+    expect(kindOf(db, 2, 3)).toBe('rivals');
+    expect(kindOf(db, 3, 2)).toBe('rivals');
+    expect(kindOf(db, 4, 5)).toBe('neutral');
+    expect(kindOf(db, 5, 4)).toBe('neutral');
+    expect(kindOf(db, 1, 0)).toBe('friends');
+    expect(kindOf(db, 2, 0)).toBe('rivals');
+    expect(kindOf(db, 3, 0)).toBe('neutral');
+    expect(kindOf(db, 0, 1)).toBe('neutral');
+  });
+
+  it('rolls back atomically on failure and applies cleanly afterward', () => {
+    const db = openDb(':memory:');
+    migrateThroughSchema10(db);
+    db.exec('CREATE TABLE diaries (collision INTEGER)');
+
+    expect(() => runMigrations(db)).toThrow(/diaries already exists/);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 11').get()).toBeUndefined();
+    const colonistColumns = (
+      db.prepare('PRAGMA table_info(colonists)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(colonistColumns).not.toContain('status');
+
+    db.exec('DROP TABLE diaries');
+    runMigrations(db);
+    runMigrations(db);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 11').all()).toEqual([
+      { version: 11 },
+    ]);
+  });
+
+  it('keeps per-game schema_version and the ledger in agreement', () => {
+    const db = openDb(':memory:');
+    migrateThroughSchema10(db);
+    db.prepare(
+      `INSERT INTO games (id, name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
+       VALUES (1, 'Legacy', 'x', 1, 'active', 1, 0, 'evening', 10, '{}')`,
+    ).run();
+    runMigrations(db);
+    const game = db.prepare('SELECT schema_version FROM games WHERE id = 1').get() as {
+      schema_version: number;
+    };
+    const ledger = db.prepare('SELECT MAX(version) AS version FROM migrations').get() as {
+      version: number;
+    };
+    expect(game.schema_version).toBe(11);
+    expect(ledger.version).toBe(11);
+  });
+
+  it('round-trips presentTicksToday through presence_json and reads a missing value as []', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const gameId = createGame(db, {
+      name: 'T',
+      seed: 1,
+      colonists: [colonistInput({ id: 1, name: 'Okafor', sociability: 90 })],
+      player: BASE_PLAYER,
+      tavern: BASE_TAVERN,
+      menu: BASE_MENU,
+    });
+    expect(loadGame(db, gameId)?.colonists[0]?.presentTicksToday).toEqual([]);
+
+    // A pre-Phase-3 presence_json carries no presentTicksToday key at all.
+    db.prepare(
+      `UPDATE colonists SET presence_json = '{"present":true,"departsAfterTick":5}' WHERE game_id = ?`,
+    ).run(gameId);
+    const legacy = loadGame(db, gameId)!;
+    expect(legacy.colonists[0]).toMatchObject({
+      present: true,
+      departsAfterTick: 5,
+      presentTicksToday: [],
+    });
+
+    legacy.colonists[0]!.presentTicksToday = [2, 3, 4];
+    saveSnapshot(db, legacy);
+    expect(loadGame(db, gameId)?.colonists[0]?.presentTicksToday).toEqual([2, 3, 4]);
   });
 });
 
@@ -682,6 +868,8 @@ describe('gameRepo', () => {
           intoxication: 0,
           backstory: '',
           bioFacts: [],
+          status: 'active',
+          presentTicksToday: [],
         },
         {
           id: 2,
@@ -700,6 +888,8 @@ describe('gameRepo', () => {
           intoxication: 0,
           backstory: '',
           bioFacts: [],
+          status: 'active',
+          presentTicksToday: [],
         },
       ],
       relationships: [],
@@ -715,6 +905,7 @@ describe('gameRepo', () => {
         otherExpenseToday: 0,
         upkeep: 0,
         insolvencySinceDay: null,
+        unpromptedActionsToday: 0,
       },
       menu: [
         {
@@ -759,6 +950,7 @@ describe('gameRepo', () => {
       cash: 41,
       intoxication: 1,
       bioFacts: ['A new fact'],
+      presentTicksToday: [1, 3],
     };
     snapshot.tavern = {
       cash: 204,
@@ -772,6 +964,7 @@ describe('gameRepo', () => {
       otherExpenseToday: 1,
       upkeep: 18,
       insolvencySinceDay: 1,
+      unpromptedActionsToday: 4,
     };
     snapshot.menu[0] = {
       ...snapshot.menu[0]!,
@@ -786,7 +979,11 @@ describe('gameRepo', () => {
       supplyCostIndex: 1.2,
       activeShoves: [{ id: 'test-shove', index: 'wage', amount: -0.1, startDay: 1, decayDays: 3 }],
     };
-    snapshot.relationships = [{ sourceId: 0, targetId: 1, affinity: 5, romance: 0, note: null }];
+    snapshot.relationships = [
+      { sourceId: 0, targetId: 1, affinity: 5, romance: 0, note: null, kind: 'neutral' },
+      { sourceId: 1, targetId: 0, affinity: 45, romance: 0, note: null, kind: 'friends' },
+      { sourceId: 1, targetId: 2, affinity: -50, romance: 0, note: null, kind: 'rivals' },
+    ];
     saveSnapshot(db, snapshot);
 
     const reloaded = loadGame(db, gameId);

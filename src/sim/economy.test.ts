@@ -25,6 +25,8 @@ function colonist(id: number, wageRate: number | undefined, cash = 10): SimColon
     mood: 0,
     cash,
     intoxication: 0,
+    status: 'active' as const,
+    presentTicksToday: [],
     bioFacts: [],
     ...(wageRate === undefined ? {} : { wageRate }),
   };
@@ -49,6 +51,7 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
       otherExpenseToday: 0,
       upkeep: 18,
       insolvencySinceDay: null,
+      unpromptedActionsToday: 0,
     },
     menu: [
       {

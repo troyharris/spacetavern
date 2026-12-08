@@ -72,3 +72,21 @@ The player is **not** a full colonist. They have: name, backstory (written or AI
 - 2026-08-08 — Phase 2 paydays occur on Days 7, 14, 21, and so on. Each active colonist receives
   `round(wage_rate × 7 × wage_index)` whole scrip; wages are external income and do not reduce
   tavern cash.
+- 2026-12-08 — Phase 3 Step 0 (contracts in `PHASE_3_IMPLEMENTATION_PLAN.md`):
+  - **Roster (resolves the job-roster question; shifts are none, see `03`).** 25 slots: hauler 5
+    (wage 16–19), welder 3 (19–22), driller 3 (18–21), mechanic 3 (19–22), geologist 3 (21–24),
+    med-tech 2 (21–24), comms 2 (17–20), admin 2 (16–19), botanist 2 (16–19). Data lives in
+    `content/cast-roster.ts`, passed into the pure sim.
+  - **Archetypes before AI.** `rollCastArchetypes(rng, roster)` (RNG stream `'cast'`) fixes, per
+    colonist and from the game seed, job, age 22–60, pronouns (she/her 0.45, he/him 0.45,
+    they/them 0.10), sociability 15–90, 2 traits (p 0.7) or 3 without replacement, no
+    (gregarious, private) or (stoic, hot_headed) pair, wage, starting cash 20–80, mood −10..30, and
+    an `archetypeHint` from an authored pool of ≥ 30. Archetypes persist before any AI call. The
+    AI supplies only name, backstory, and bio facts (`09`).
+  - **Backstory length.** The generation validator accepts 80–180 words; the prompt targets the
+    100–150 words stated above. Both numbers are intentional (target vs. enforcement).
+  - **Status.** `colonists.status` is added with value `active` only. Health flags and
+    departure/death remain out of Phase 3.
+  - **Legacy games** keep their 5-colonist cast; adding colonists to existing games is post-MVP.
+  - **Diary is hidden** from the player (`05`); personnel files expose `bio_facts`, the backstory,
+    the status word, mood/relationship words, and no numbers (`12`).

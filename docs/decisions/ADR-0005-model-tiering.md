@@ -34,3 +34,18 @@ Core principle: expensive model calls are reserved for situations where they mat
 
 - 2026-08-08 — ADR-0007 supersedes the fallback-model rung. Tiering still selects one configured
   model per task; exhausted attempts persist the work for explicit retry.
+
+## Dated note
+
+- 2026-12-08 — Phase 3 call sites and their ceilings (the rule in Consequences above):
+  - `generate_colonist` (strong): 5 batch calls per new game, so at most 10 attempts with the
+    automatic ladder; player retries are separate.
+  - `compress_diary` (cheap): at most one call per colonist per night, so at most 25 compressions
+    nightly in the worst case, each at most 2 attempts; one is only requested when a diary exceeds
+    800 words.
+  - Unprompted actions (strong, `resolve_player_action`): cap 6 per evening, as already counted.
+    Over-cap actions make no AI call.
+  - `daily_summary` also returns diary lines in the same call: no new call site.
+    The per-evening ceiling is therefore (1 scheduled beat + 6 unprompted + 1 summary) × 2 attempts on
+    the existing tiers, plus up to 25 cheap-tier compressions per night; new-game cost is the five
+    generation calls. No config model names appear outside config files.

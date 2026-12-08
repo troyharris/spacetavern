@@ -1,6 +1,6 @@
 # Phase 3 Implementation Plan — The Colony
 
-Status: Proposed 2026-12-08 (Step 0 accepts)
+Status: Accepted 2026-12-08 (Step 0 published the contracts; runtime work begins at Step 1)
 Prepared: 2026-12-08
 Predecessor: `PHASE_2_IMPLEMENTATION_PLAN.md` (complete; closeout in `playtests/PHASE_2_CLOSEOUT.md`)
 
@@ -9,8 +9,8 @@ to be completed in a fresh chat after the preceding step is accepted and green. 
 only when its code, schemas, migrations, tests, fixtures, and owning docs agree.
 
 The contracts below were proposed on 2026-12-08, after the keeper settled four product decisions
-(see "Keeper decisions"). They become binding when Step 0 publishes them into the owning numbered
-specifications. Until Step 0 is accepted, no runtime work begins.
+(see "Keeper decisions"). Step 0 published them into the owning numbered specifications on
+2026-12-08, and they are binding. Runtime work begins at Step 1.
 
 The implementing agent should make almost no product or architecture decisions. Where this plan
 gives an exact constant, table, route, or ordering, use it. Where this plan conflicts with the code

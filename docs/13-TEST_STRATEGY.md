@@ -49,6 +49,21 @@ A scripted player (random-ish policy + scripted free-text choices from a fixture
   - **Generous viability:** prices at 0.80× reference with target-stock restocking survive 56 days
     for at least 245/250 seeds.
 - **Pacing runs:** beat-budget distribution over many evenings; spotlight rotation actually rotates.
+- **Phase 3 colony gates** (network-free, fixture AI):
+  - **Economy:** all five Phase 2 gates still pass for the starter cast and also for rolled
+    25-colonist casts (one cast per seed); for those casts the price-response gate counts arrival
+    attempts (admitted plus turned away). Tuning moves data only; a gate revision needs evidence in
+    `06` and here plus keeper acceptance.
+  - **30-day colony run** over ≥ 20 seeds: every AI task prompt stays within `PROMPT_BUDGET_CHARS`;
+    after the first compression night every diary is ≤ 800 words; an importance-5 memory from day 2
+    is still in hot context on day 30; an importance-1 memory from day 2 is out of hot context by
+    day 9; bio facts never exceed 8; a colonist is featured on consecutive days at most half as
+    often as in a uniform-casting control over the same 20 seeds; unprompted actions 7 and 8 in one
+    evening are declined with zero AI calls; two runs from one seed produce identical journals.
+  - **Performance** (generous ceilings): `advance` median < 50 ms and p95 < 150 ms with 25
+    colonists; `GET /api/games/:id` < 200 ms on day 30.
+  - **Generation:** 20 consecutive seeds roll valid archetype sets and run through fixture
+    generation to an active game. The live counterpart (Layer 4) is keeper-run.
 - **Persistence crash tests:** kill/reload mid-tick and mid-pending-beat; assert resumed state (the `10` transaction guarantees, actually exercised).
 - **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day. Both prior-phase fixtures (`phase0.db`, `phase1.db`) also play, close, manage, reopen, and are force-finished (`fixtureCompat.test.ts`).
 - **Crash matrix (Phase 2 Step 10, `crashMatrix.test.ts`):** a state-driven script plays whole economic days; one injected failure per transaction seam (mid-tick sale, plan, open/restock receipt, close/ledger, payday, insolvency start, bankruptcy, summary before/after the AI call), then reopen-and-resume must equal an uninterrupted run, journals stay append-only, and ledgers/receipts/upkeep/wages/endings/summaries each occur at most once.
@@ -59,6 +74,7 @@ Not CI — a `npm run evals` harness against real endpoints, run before releases
 
 - **Contract compliance rate:** per task × model: % valid on first attempt, after retry (target: >95% first-pass with structured-output mode; tracked over time in a simple report).
 - **Scenario judgment set:** ~20 canonical briefs (incl. tone-boundary probes and deflection cases) with rubric-based checks — some automatable (stance correctness, effect plausibility ranges), some human-reviewed side-by-side.
+- **Cast suite (Phase 3):** `npm run evals -- --suite cast` generates 20 consecutive casts live; each must complete within the automatic retry ladder. Keeper-run at Phase 3 Step 12; costs money; never in CI.
 - **Model qualification:** the same harness qualifies any new model/endpoint config before it's recommended — this is what keeps "model-agnostic" honest rather than aspirational.
 
 ## Layer 5 — Playtesting (human)
@@ -101,3 +117,8 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
 ## Unresolved
 
 - Rubric detail for human-reviewed evals (draft at slice time) — the automated stance-correctness check covers the unambiguous cases; nuanced prose-quality judgment is still human-reviewed from the eval run's dumped files.
+- 2026-12-08 — Phase 3 Step 0 fixed the colony gates, performance ceilings, and the cast eval suite
+  above. Golden and snapshot re-blessing continues to be deliberate: the sim golden moves in the
+  off-screen-step step (mood values and the new journal entry only); prompt snapshots move in the
+  hot-context/budget step; each re-bless lists every changed file and why. The migration corpus adds
+  a schema-10 `phase2.db` in Phase 3 Step 11.
