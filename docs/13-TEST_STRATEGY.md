@@ -36,8 +36,8 @@ A scripted player (random-ish policy + scripted free-text choices from a fixture
   - **Price response:** identical states at 0.75×, 1.0×, and 1.5× reference prices produce strictly
     descending aggregate arrivals and orders over the fixed sample. Orders differ by at least 15%
     at each adjacent step; arrivals by at least 15% from 1.0× to 1.5× (the 0.75×→1.0× arrival
-    step is capacity-limited and need only descend — revision dated 2026-12-08 in `06`, pending
-    keeper acceptance).
+    step is capacity-limited and need only descend — revision dated 2026-12-08 in `06`, accepted
+    by the keeper 2026-12-08).
   - **Deliberate failure:** prices at 2.5× reference with no restocking or correction bankrupt
     100/100 seeds between Days 8 and 24, with earlier insolvency warnings in every run.
   - **Competent survival:** reference prices and target-stock restocking survive 84 days for

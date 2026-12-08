@@ -1,6 +1,6 @@
 # 15 — Implementation Roadmap
 
-Status: Active v0.3 (Phase 1 complete; Phase 2 in progress from 2026-08-08)
+Status: Active v0.4 (Phases 1 and 2 complete; Phase 3 next)
 
 Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
@@ -21,8 +21,8 @@ Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, on
 
 ## Phase 2 — The business (economy + stakes)
 
-**Status: In progress — Step 0 accepted 2026-08-08.** The contract and session boundaries are in
-`PHASE_2_IMPLEMENTATION_PLAN.md`; implementation starts at Step 1 and proceeds in order. Steps 0–11 are complete (2026-12-08; Step 11 delivered the layer-3 balance harness and tuning); Step 12 is next.
+**Status: Complete — 2026-12-08.** The contract and session boundaries are in
+`PHASE_2_IMPLEMENTATION_PLAN.md`; implementation starts at Step 1 and proceeds in order. Steps 0–11 are complete (2026-12-08; Step 11 delivered the layer-3 balance harness and tuning); Step 12 closed the phase; the exit evidence is in `playtests/PHASE_2_CLOSEOUT.md`. **Phase 3 is next.**
 
 Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays, wage/supply indices, between-days screen, ledger UI, insolvency → bankruptcy ending. Headless balance harness (layer 3) with anti-death-spiral runs.
 

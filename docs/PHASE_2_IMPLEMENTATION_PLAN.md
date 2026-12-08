@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–11 complete; Step 12 is next
+Status: Accepted 2026-08-08; Complete 2026-12-08 (Steps 0–12)
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -512,7 +512,7 @@ play, close, manage, reopen, and—when forced—finish without torn or duplicat
 
 ### Step 11 — Build the layer-3 economy harness and tune to its gates
 
-**Status: Complete — 2026-12-08 (automated gates passed; no manual gate). One proposed gate revision awaits keeper acceptance — see `06` and `13`.**
+**Status: Complete — 2026-12-08 (automated gates passed; no manual gate). The gate revision was accepted by the keeper on 2026-12-08 — see `06` and `13`.**
 
 **Owns:** a new `src/sim/headless/` or similarly narrow layer-3 harness, scripted strategies,
 fixed-seed fixtures/reports, tuning data, `06-ECONOMY_SPEC.md`, and `13-TEST_STRATEGY.md`.
@@ -533,6 +533,8 @@ live evals; they cannot validate deterministic balance.
 survival, generous viability, and recovery from bounded adverse shoves across the fixed seed set.
 
 ### Step 12 — Phase 2 integration, manual playtest, and closeout
+
+**Status: Complete — 2026-12-08. Automated integration gates pass (new `slumlordRun.test.ts`); the keeper accepted the Step 11 price-response gate revision and reported the manual playtest as passed. Record: `playtests/PHASE_2_CLOSEOUT.md`.**
 
 **Owns:** all Phase 2 owning docs, a Phase 2 playtest checklist/closeout record, roadmap status,
 golden/snapshot review notes, and only defects discovered by integration.

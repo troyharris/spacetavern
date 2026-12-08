@@ -177,7 +177,7 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   Starting cash (200), upkeep (18), prices, costs, stock, and cast wages are unchanged. Upkeep is
   the knife-edge lever: 24 bankrupts most generous runs and 30 bankrupts competent play, so any
   future upkeep change must re-run the gates.
-- 2026-12-08 — **Price-response gate revision (needs keeper acceptance).** The Step 0 gate required
+- 2026-12-08 — **Price-response gate revision (accepted by the keeper 2026-12-08).** The Step 0 gate required
   adjacent bands to differ by at least 15% in both arrivals and orders. Orders do (20% and 55%).
   Arrivals cannot at the cheap end: the five-colonist cast over an eight-tick evening with 1–4 tick
   stays is capacity-limited, and the 1.0× band already realizes about 91% of the capacity the
