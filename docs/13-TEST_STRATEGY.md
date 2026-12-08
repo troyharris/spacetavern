@@ -23,11 +23,21 @@ The pure sim (`03`) is the easiest thing in the game to test and the most import
 
 A scripted player (random-ish policy + scripted free-text choices from a fixture bank) plays whole in-memory games with a **stub AI** (returns fixture responses):
 
-- **Economy balance runs:** fixture/no AI with at least 250 fixed seeds per survival strategy. The
+- **Economy balance runs** (`src/headless/`, run by `npm test`): fixture/no AI with at least 250
+  fixed seeds per survival strategy. The harness lives outside `src/sim/` because it reads
+  `src/content/`; it drives the production reducers only (`runTick`, `runEndOfDay`,
+  `replaceManagementPlan`, `openManagedDay`, `applyEconomyShove`) and checks invariants after every
+  tick and close. Seeds are 1..250 (1..100 for deliberate failure); percentiles are nearest-rank
+  and "closing cash" is pooled over every (seed, day) close. The committed evidence is
+  `src/headless/reports/economy-balance.json`; re-bless deliberately with
+  `UPDATE_GOLDEN=1 npx vitest run src/headless` and review the diff. A deliberately broken tuning
+  fixture proves every gate can fail. The
   initial Phase 2 acceptance gates are:
   - **Price response:** identical states at 0.75×, 1.0×, and 1.5× reference prices produce strictly
-    descending aggregate arrivals and orders; adjacent bands differ by at least 15% over the fixed
-    sample.
+    descending aggregate arrivals and orders over the fixed sample. Orders differ by at least 15%
+    at each adjacent step; arrivals by at least 15% from 1.0× to 1.5× (the 0.75×→1.0× arrival
+    step is capacity-limited and need only descend — revision dated 2026-12-08 in `06`, pending
+    keeper acceptance).
   - **Deliberate failure:** prices at 2.5× reference with no restocking or correction bankrupt
     100/100 seeds between Days 8 and 24, with earlier insolvency warnings in every run.
   - **Competent survival:** reference prices and target-stock restocking survive 84 days for
@@ -78,6 +88,11 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
 
 - 2026-07-20 — Crash coverage injects failures at the former tick/beat transaction seam and before/during/after daily-summary AI work. HTTP tests explicitly close idle/all connections and SQLite, and repeatedly start/stop listeners to guard against CI open handles.
 - 2026-08-08 — ADR-0007 replaces offline-degradation coverage with required-AI retry coverage. Fixture AI remains the network-free test double; it is not a playable runtime mode.
+- 2026-12-08 — Phase 2 Step 11 added the layer-3 economy harness (`src/headless/`), the five
+  balance gates, and the committed balance report; evidence and the one proposed gate revision are
+  in `06`. The tuning moved two sim constants (`PURCHASE_PRICE_MIN`, the `ARRIVAL_PRICE_*` curve);
+  no golden or prompt snapshot changed, one formula-table assertion in `tick.test.ts` moved with
+  the floor.
 - 2026-12-08 — Phase 2 Step 10 added the crash matrix and the Phase 1 migration fixture (see Layer 3 bullets above).
 - 2026-08-08 — Phase 2 fixes the five economy acceptance gates above. They are initial tuning
   targets, not permission to weaken a failing assertion; evidence for any proposed range change

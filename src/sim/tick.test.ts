@@ -427,7 +427,7 @@ describe('Phase 2 demand formulas and choice', () => {
         { ...colonist, mood: -100, traits: ['private', 'stoic', 'melancholy'], cash: 100 },
         { ...swill, price: 99 },
       ),
-    ).toBeCloseTo(0.003409, 5);
+    ).toBeCloseTo(0.000455, 5); // gouging floor PURCHASE_PRICE_MIN 0.02 (was 0.15; docs/06 2026-12-08)
   });
 
   it('applies display-order base weights, job modifiers, and cash eligibility', () => {

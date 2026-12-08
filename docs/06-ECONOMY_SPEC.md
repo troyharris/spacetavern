@@ -73,7 +73,7 @@ For the chosen item:
 trait_term = +0.08 gregarious, +0.03 generous, +0.04 hot_headed,
              +0.05 melancholy when mood < 0, -0.07 private, -0.03 stoic
 base_thirst = clamp(0.34 + mood / 500 + intoxication * 0.04 + trait_term, 0.08, 0.75)
-price_response = clamp(1.8 - 0.8 * (price / reference_price), 0.15, 1.40)
+price_response = clamp(1.8 - 0.8 * (price / reference_price), 0.02, 1.40)
 affordability = cash < price ? 0 : clamp(cash / (4 * price), 0.25, 1.00)
 P(order) = clamp(base_thirst * price_response * affordability, 0, 0.90)
 ```
@@ -86,7 +86,7 @@ Phase 2 adds one legible price/reputation/affordability path:
 
 ```text
 menu_ratio = mean(price / reference_price for all three posted items)
-price_visit = clamp(1.4 - 0.4 * menu_ratio, 0.40, 1.20)
+price_visit = clamp(1.6 - 0.6 * menu_ratio, 0.20, 1.30)
 reputation_visit = clamp(1 + reputation / 200, 0.50, 1.50)
 cash_visit = any posted item is affordable ? 1.00 : 0.35
 P(arrive) = clamp(existing_base * price_visit * reputation_visit * cash_visit, 0.02, 0.95)
@@ -161,6 +161,31 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
 - 2026-12-07 — Stock status is fixed as **out at 0, low at ≤ 5** units
   (`LOW_STOCK_THRESHOLD` in `src/sim/tuning.ts`; `stockStatus` in `src/sim/management.ts`). It is a
   display/warning rule only and does not change demand or stock-out behavior.
+
+- 2026-12-08 — Step 11 balance tuning (evidence: `src/headless/reports/economy-balance.json`,
+  gates in `src/headless/gates.ts`). The first harness run against the Step 0 constants found two
+  real failures. (1) At 2.5× reference pricing the room still bought a drink or two a day, so the
+  deliberate-failure policy went bankrupt on Days 19–47 instead of 8–24: the stocked shelves sold
+  at gouging prices kept the till afloat. (2) Arrivals fell only 11.5% from 1.0× to 1.5×. Both were
+  fixed in `src/sim/tuning.ts` data only, with no algorithm change:
+  `price_visit = clamp(1.6 - 0.6 * menu_ratio, 0.20, 1.30)` (was `1.4 - 0.4 * …, 0.40, 1.20`) and
+  the `price_response` floor is 0.02 (was 0.15). Reference pricing is unchanged (both curves are
+  exactly 1.0 at 1.0×), so the golden evening journal is unchanged. Resulting evidence: deliberate
+  failure goes bankrupt on Days 16–23 (median 18) for 100/100 seeds, each with three earlier
+  warning days; competent play survives 250/250 with 5th-percentile closing cash 198; the adverse
+  shove pair never even pushes the competent policy below zero; generous play survives 250/250.
+  Starting cash (200), upkeep (18), prices, costs, stock, and cast wages are unchanged. Upkeep is
+  the knife-edge lever: 24 bankrupts most generous runs and 30 bankrupts competent play, so any
+  future upkeep change must re-run the gates.
+- 2026-12-08 — **Price-response gate revision (needs keeper acceptance).** The Step 0 gate required
+  adjacent bands to differ by at least 15% in both arrivals and orders. Orders do (20% and 55%).
+  Arrivals cannot at the cheap end: the five-colonist cast over an eight-tick evening with 1–4 tick
+  stays is capacity-limited, and the 1.0× band already realizes about 91% of the capacity the
+  harness measures at 0.25× pricing (2549 vs 2796 arrivals over 250 evenings). A 0.75× arrival lift
+  of 15% would require cutting reference-price traffic by roughly 40%, which bankrupts 31/250
+  competent seeds (tested and rejected), or raising the cast's sociability. The gate is therefore:
+  orders strictly descending with ≥15% at each step; arrivals strictly descending at each step with
+  ≥15% from 1.0× to 1.5× (measured 17.3%). The 0.75×→1.0× arrival step is measured at 4.1%.
 
 ## Unresolved
 

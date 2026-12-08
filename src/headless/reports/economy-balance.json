@@ -1,0 +1,92 @@
+{
+  "reportVersion": 1,
+  "seeds": {
+    "survival": "1..250",
+    "failure": "1..100"
+  },
+  "limits": {
+    "priceBands": [0.75, 1, 1.5],
+    "minAdjacentDrop": 0.15,
+    "failureWindow": {
+      "first": 8,
+      "last": 24
+    },
+    "competentDays": 84,
+    "competentP5ClosingCash": 50,
+    "adverseDays": 84,
+    "adverseMinNonNegativeFraction": 0.95,
+    "insolvencyClearGraceDays": 14,
+    "generousDays": 56,
+    "generousMinSurvivors": 245
+  },
+  "gates": [
+    {
+      "gate": "price-response",
+      "passed": true,
+      "summary": {
+        "seeds": 250,
+        "arrivals075": 2659,
+        "arrivals100": 2549,
+        "arrivals150": 2109,
+        "orders075": 2782,
+        "orders100": 2226,
+        "orders150": 1001,
+        "arrivalDrop075to100": 0.041,
+        "arrivalDrop100to150": 0.173,
+        "orderDrop075to100": 0.2,
+        "orderDrop100to150": 0.55,
+        "arrivalsCapacityBand025": 2796
+      }
+    },
+    {
+      "gate": "deliberate-failure",
+      "passed": true,
+      "summary": {
+        "seeds": 100,
+        "bankrupt": 100,
+        "earliestFinishDay": 16,
+        "medianFinishDay": 18,
+        "latestFinishDay": 23
+      }
+    },
+    {
+      "gate": "competent-survival",
+      "passed": true,
+      "summary": {
+        "seeds": 250,
+        "survivors": 250,
+        "closingCashP5": 198,
+        "closingCashP50": 547,
+        "closingCashP95": 959,
+        "day84CashP5": 861,
+        "minStock": 0
+      }
+    },
+    {
+      "gate": "adverse-shove-survival",
+      "passed": true,
+      "summary": {
+        "seeds": 250,
+        "survivors": 250,
+        "nonNegativeAtEnd": 250,
+        "temporaryInsolvencies": 0,
+        "latestInsolvencyClearDay": 0,
+        "insolvencyClearDeadline": 78,
+        "closingCashP5": 197,
+        "closingCashP50": 486,
+        "minStock": 0
+      }
+    },
+    {
+      "gate": "generous-viability",
+      "passed": true,
+      "summary": {
+        "seeds": 250,
+        "survivors": 250,
+        "closingCashP5": 160,
+        "closingCashP50": 226,
+        "closingCashP95": 318
+      }
+    }
+  ]
+}

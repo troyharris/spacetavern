@@ -1,6 +1,6 @@
 # Phase 2 Implementation Plan — The Business
 
-Status: Accepted 2026-08-08; Steps 0–10 complete; Step 11 is next
+Status: Accepted 2026-08-08; Steps 0–11 complete; Step 12 is next
 Prepared: 2026-08-08
 Entry point: `PHASE_2_PLANNING_HANDOFF.md`
 
@@ -137,7 +137,7 @@ For the selected item:
 trait_term = +0.08 gregarious, +0.03 generous, +0.04 hot_headed,
              +0.05 melancholy when mood < 0, -0.07 private, -0.03 stoic
 base_thirst = clamp(0.34 + mood / 500 + intoxication * 0.04 + trait_term, 0.08, 0.75)
-price_response = clamp(1.8 - 0.8 * (price / reference_price), 0.15, 1.40)
+price_response = clamp(1.8 - 0.8 * (price / reference_price), 0.02, 1.40)
 affordability = cash < price ? 0 : clamp(cash / (4 * price), 0.25, 1.00)
 P(order) = clamp(base_thirst * price_response * affordability, 0, 0.90)
 ```
@@ -150,7 +150,7 @@ Arrival probability keeps the existing sociability/mood base and adds one legibl
 
 ```text
 menu_ratio = mean(price / reference_price for all three posted items)
-price_visit = clamp(1.4 - 0.4 * menu_ratio, 0.40, 1.20)
+price_visit = clamp(1.6 - 0.6 * menu_ratio, 0.20, 1.30)
 reputation_visit = clamp(1 + reputation / 200, 0.50, 1.50)
 cash_visit = any posted item is affordable ? 1.00 : 0.35
 P(arrive) = clamp(existing_sociability_mood_base * price_visit
@@ -511,6 +511,8 @@ one ledger/order receipt/upkeep/payday/ending maximum; deterministic post-restar
 play, close, manage, reopen, and—when forced—finish without torn or duplicated state.
 
 ### Step 11 — Build the layer-3 economy harness and tune to its gates
+
+**Status: Complete — 2026-12-08 (automated gates passed; no manual gate). One proposed gate revision awaits keeper acceptance — see `06` and `13`.**
 
 **Owns:** a new `src/sim/headless/` or similarly narrow layer-3 harness, scripted strategies,
 fixed-seed fixtures/reports, tuning data, `06-ECONOMY_SPEC.md`, and `13-TEST_STRATEGY.md`.

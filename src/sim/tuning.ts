@@ -10,10 +10,14 @@ export const ARRIVAL_MOOD_DIVISOR = 400; // docs/03: mood can push arrival proba
 export const ARRIVAL_MIN_P = 0.02;
 export const ARRIVAL_MAX_P = 0.95;
 
-export const ARRIVAL_PRICE_BASE = 1.4;
-export const ARRIVAL_PRICE_RATIO_TERM = 0.4;
-export const ARRIVAL_PRICE_MIN = 0.4;
-export const ARRIVAL_PRICE_MAX = 1.2;
+// Step 11 (2026-12-08) balance tuning, evidence in src/headless/reports/economy-balance.json and
+// docs/06: the visit price curve is steeper (was 1.4 / 0.4 / 0.40 / 1.20) so 1.5x pricing visibly
+// thins the room, and the gouging floors are lower (PURCHASE_PRICE_MIN was 0.15) so 2.5x pricing
+// fails within three weeks instead of trickling along.
+export const ARRIVAL_PRICE_BASE = 1.6;
+export const ARRIVAL_PRICE_RATIO_TERM = 0.6;
+export const ARRIVAL_PRICE_MIN = 0.2;
+export const ARRIVAL_PRICE_MAX = 1.3;
 export const ARRIVAL_REPUTATION_DIVISOR = 200;
 export const ARRIVAL_REPUTATION_MIN = 0.5;
 export const ARRIVAL_REPUTATION_MAX = 1.5;
@@ -31,7 +35,7 @@ export const PURCHASE_BASE_MAX_P = 0.75;
 export const PURCHASE_MAX_P = 0.9;
 export const PURCHASE_PRICE_BASE = 1.8;
 export const PURCHASE_PRICE_RATIO_TERM = 0.8;
-export const PURCHASE_PRICE_MIN = 0.15;
+export const PURCHASE_PRICE_MIN = 0.02;
 export const PURCHASE_PRICE_MAX = 1.4;
 export const PURCHASE_AFFORDABILITY_DIVISOR = 4;
 export const PURCHASE_AFFORDABILITY_MIN = 0.25;

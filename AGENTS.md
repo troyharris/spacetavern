@@ -79,6 +79,8 @@ ui -> shared <- server -> orchestrator -> {sim, narrator, store}
   client-side; UI code may import only from `src/shared/` outside its own directory.
 - `src/shared/`: zod boundary schemas and inferred wire types. All untrusted inputs are validated
   here or by a task-specific narrator schema.
+- `src/headless/`: network-free layer-3 economy harness and balance gates. It may import
+  `sim`, `content`, and `shared`; nothing imports it. It drives production reducers only.
 - `src/content/`: authored seeds, ambient templates, world bible, and tunable data. Put tuning
   values in data/constants, not inline in algorithms.
 
