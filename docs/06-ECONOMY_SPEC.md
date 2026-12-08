@@ -165,3 +165,11 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
 
 - None for the Phase 2 economy contract. Any tuning revision must be justified by the acceptance
   harness and updated here before its asserted range changes.
+- 2026-12-07 — Step 8 activates the tavern-effect ledger paths. A tavern `money_delta` moves cash and
+  adds `|amount|` to other income (positive) or other expense (negative); colonist money effects touch
+  neither. `inventory_delta` on a finite item applies `min(requested, stock)` units, never driving
+  stock negative; each consumed unit adds the supply-index-adjusted unit cost to cost of goods with no
+  revenue, drink count, or cash change. Positive deltas add units at no cost. Every adjustment journals
+  `inventory_adjusted { requested, applied, ... source }` immediately before its `effect_applied`. An
+  unknown item key is dropped by the narrator validator (when the menu is supplied) and is a sim no-op.
+  `effects/v1` is unchanged.

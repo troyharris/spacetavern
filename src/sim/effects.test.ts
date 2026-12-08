@@ -277,15 +277,13 @@ describe('applyEffects — money_delta', () => {
   });
 });
 
-describe('applyEffects — inventory_delta', () => {
-  it('is a no-op on state at slice (infinite stock, docs/06) but still journals effect_applied', () => {
+describe('applyEffects — inventory_delta on legacy null stock', () => {
+  it('leaves stock null (untracked) but still records COGS and the adjustment', () => {
     const state = baseState();
     const effect: SimEffect = { type: 'inventory_delta', itemKey: 'swill', amount: -1 };
     const result = applyEffects(state, [effect]);
-    expect(result.state.menu).toEqual(state.menu);
-    expect(result.entries).toEqual([
-      { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
-    ]);
+    expect(result.state.menu[0]!.stock).toBeNull();
+    expect(result.entries.map((e) => e.type)).toEqual(['inventory_adjusted', 'effect_applied']);
   });
 });
 
@@ -318,6 +316,127 @@ describe('applyEffects — schedule_followup', () => {
       },
       { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
     ]);
+  });
+});
+
+function stockedState(stock: number | null = 5): SimState {
+  const base = baseState();
+  return {
+    ...base,
+    menu: [{ ...base.menu[0]!, key: 'swill', unitCost: 2, stock }],
+  };
+}
+
+describe('applyEffects — tavern money ledger tallies', () => {
+  it('positive tavern money_delta is other income, not sales revenue', () => {
+    const r = applyEffects(baseState(), [
+      { type: 'money_delta', entity: 'tavern', colonistId: null, amount: 12 },
+    ]);
+    expect(r.state.tavern).toMatchObject({
+      cash: 212,
+      otherIncomeToday: 12,
+      otherExpenseToday: 0,
+      revenueToday: 0,
+      drinksToday: 0,
+    });
+  });
+
+  it('negative tavern money_delta is other expense', () => {
+    const r = applyEffects(baseState(), [
+      { type: 'money_delta', entity: 'tavern', colonistId: null, amount: -7 },
+    ]);
+    expect(r.state.tavern).toMatchObject({ cash: 193, otherIncomeToday: 0, otherExpenseToday: 7 });
+  });
+
+  it('colonist money_delta leaves tavern tallies alone', () => {
+    const r = applyEffects(baseState(), [
+      { type: 'money_delta', entity: 'colonist', colonistId: 1, amount: -4 },
+    ]);
+    expect(r.state.tavern).toEqual(baseState().tavern);
+  });
+});
+
+describe('applyEffects — inventory_delta', () => {
+  const adjusted = (r: ReturnType<typeof applyEffects>) =>
+    r.entries.filter((e) => e.type === 'inventory_adjusted');
+
+  it('consumes available units, adds COGS, no revenue or cash', () => {
+    const effect: SimEffect = { type: 'inventory_delta', itemKey: 'swill', amount: -2 };
+    const r = applyEffects(stockedState(5), [effect]);
+    expect(r.state.menu[0]!.stock).toBe(3);
+    expect(r.state.tavern).toMatchObject({ costOfGoodsToday: 4, revenueToday: 0, cash: 200 });
+    expect(r.entries).toEqual([
+      {
+        type: 'inventory_adjusted',
+        itemKey: 'swill',
+        requested: -2,
+        applied: -2,
+        unitCost: 2,
+        costOfGoods: 4,
+        source: effect,
+      },
+      { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
+    ]);
+  });
+
+  it('applies only available stock and never goes negative', () => {
+    const r = applyEffects(stockedState(1), [
+      { type: 'inventory_delta', itemKey: 'swill', amount: -3 },
+    ]);
+    expect(r.state.menu[0]!.stock).toBe(0);
+    expect(r.state.tavern.costOfGoodsToday).toBe(2);
+    expect(adjusted(r)[0]).toMatchObject({ requested: -3, applied: -1, costOfGoods: 2 });
+  });
+
+  it('with zero stock applies nothing', () => {
+    const r = applyEffects(stockedState(0), [
+      { type: 'inventory_delta', itemKey: 'swill', amount: -2 },
+    ]);
+    expect(r.state.menu[0]!.stock).toBe(0);
+    expect(r.state.tavern.costOfGoodsToday).toBe(0);
+    expect(adjusted(r)[0]).toMatchObject({ requested: -2, applied: 0, costOfGoods: 0 });
+  });
+
+  it('zero amount is a recorded no-op', () => {
+    const r = applyEffects(stockedState(5), [
+      { type: 'inventory_delta', itemKey: 'swill', amount: 0 },
+    ]);
+    expect(r.state.menu).toEqual(stockedState(5).menu);
+    expect(r.state.tavern).toEqual(baseState().tavern);
+    expect(adjusted(r)[0]).toMatchObject({ requested: 0, applied: 0, costOfGoods: 0 });
+  });
+
+  it('positive amount adds units with no COGS, revenue, or cash', () => {
+    const r = applyEffects(stockedState(5), [
+      { type: 'inventory_delta', itemKey: 'swill', amount: 2 },
+    ]);
+    expect(r.state.menu[0]!.stock).toBe(7);
+    expect(r.state.tavern).toEqual(baseState().tavern);
+    expect(adjusted(r)[0]).toMatchObject({ requested: 2, applied: 2, costOfGoods: 0 });
+  });
+
+  it('unknown item changes nothing and emits no adjustment', () => {
+    const r = applyEffects(stockedState(5), [
+      { type: 'inventory_delta', itemKey: 'nope', amount: -1 },
+    ]);
+    expect(r.state).toEqual(stockedState(5));
+    expect(adjusted(r)).toEqual([]);
+  });
+
+  it('uses the supply-cost-indexed unit cost', () => {
+    const state = {
+      ...stockedState(5),
+      economy: { wageIndex: 1, supplyCostIndex: 1.5, activeShoves: [] },
+    };
+    const r = applyEffects(state, [{ type: 'inventory_delta', itemKey: 'swill', amount: -2 }]);
+    expect(r.state.tavern.costOfGoodsToday).toBe(6);
+  });
+
+  it('does not mutate the input menu', () => {
+    const state = stockedState(5);
+    const copy = JSON.parse(JSON.stringify(state));
+    applyEffects(state, [{ type: 'inventory_delta', itemKey: 'swill', amount: -2 }]);
+    expect(state).toEqual(copy);
   });
 });
 

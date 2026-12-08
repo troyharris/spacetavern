@@ -216,8 +216,9 @@ export async function runBeatOpening(
   if (!snapshot) return;
   const presentIds = snapshot.colonists.filter((c) => c.present).map((c) => c.id);
   const allIds = snapshot.colonists.map((c) => c.id);
+  const menuKeys = snapshot.menu.map((m) => m.key);
 
-  const result = await narrateBeat(aiClient, brief, presentIds, allIds);
+  const result = await narrateBeat(aiClient, brief, presentIds, allIds, menuKeys);
 
   // Re-read fresh state after the AI call returns (docs/10 discipline), then apply/journal
   // atomically in a follow-up transaction.
@@ -389,8 +390,16 @@ export async function runBeatResolution(
   if (!snapshot) return;
   const presentIds = snapshot.colonists.filter((c) => c.present).map((c) => c.id);
   const allIds = snapshot.colonists.map((c) => c.id);
+  const menuKeys = snapshot.menu.map((m) => m.key);
 
-  const result = await resolvePlayerAction(aiClient, brief, playerText, presentIds, allIds);
+  const result = await resolvePlayerAction(
+    aiClient,
+    brief,
+    playerText,
+    presentIds,
+    allIds,
+    menuKeys,
+  );
 
   const freshSnapshot = loadGame(db, gameId);
   if (!freshSnapshot) return;

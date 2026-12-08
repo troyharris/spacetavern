@@ -195,6 +195,7 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'beat_expired':
     case 'ai_task_failed':
     case 'upkeep_paid':
+    case 'inventory_adjusted':
     case 'economy_shove_applied':
     case 'economy_indices_updated':
       return '';

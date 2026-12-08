@@ -117,6 +117,7 @@ export async function narrateBeat(
   brief: BeatBrief,
   presentColonistIds: number[],
   allColonistIds: number[],
+  menuItemKeys?: string[],
 ): Promise<TaskResult> {
   const system = `${WORLD_BIBLE}\n\nTask: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it.`;
   const user = beatBriefText(brief);
@@ -125,6 +126,7 @@ export async function narrateBeat(
     presentColonistIds,
     allColonistIds,
     participants: brief.participants,
+    ...(menuItemKeys !== undefined ? { menuItemKeys } : {}),
   };
 
   const validated = await runValidatedTask(
@@ -162,6 +164,7 @@ export async function resolvePlayerAction(
   playerText: string,
   presentColonistIds: number[],
   allColonistIds: number[],
+  menuItemKeys?: string[],
 ): Promise<TaskResult> {
   const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely.`;
   const user = `${beatBriefText(brief)}\n\nThe keeper says/does: "${playerText}"`;
@@ -170,6 +173,7 @@ export async function resolvePlayerAction(
     presentColonistIds,
     allColonistIds,
     participants: brief.participants,
+    ...(menuItemKeys !== undefined ? { menuItemKeys } : {}),
   };
 
   const validated = await runValidatedTask(

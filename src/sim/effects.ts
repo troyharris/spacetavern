@@ -2,7 +2,8 @@
 // (docs/11) — `SimJournalEntry`/`SimRelationship`/`SimState` are imported type-only from
 // ./types.js, which in turn imports `SimEffect` type-only from here (erased at compile time,
 // no runtime cycle).
-import type { SimJournalEntry, SimRelationship, SimState } from './types.js';
+import type { SimJournalEntry, SimMenuItem, SimRelationship, SimState } from './types.js';
+import { effectiveUnitCost } from './tick.js';
 import {
   AFFINITY_MAX,
   AFFINITY_MIN,
@@ -86,6 +87,7 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
   }));
   let relationships = state.relationships.map((r) => ({ ...r }));
   let tavern = { ...state.tavern };
+  const menu: SimMenuItem[] = state.menu.map((m) => ({ ...m }));
   const entries: SimJournalEntry[] = [];
 
   const colonistIndex = (id: number): number => colonists.findIndex((c) => c.id === id);
@@ -157,7 +159,13 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
       }
       case 'money_delta': {
         if (effect.entity === 'tavern') {
-          tavern = { ...tavern, cash: tavern.cash + effect.amount };
+          // docs/06: tavern money effects feed other income/expense, never sales revenue.
+          tavern = {
+            ...tavern,
+            cash: tavern.cash + effect.amount,
+            otherIncomeToday: tavern.otherIncomeToday + Math.max(0, effect.amount),
+            otherExpenseToday: tavern.otherExpenseToday + Math.max(0, -effect.amount),
+          };
         } else if (effect.colonistId !== null) {
           const i = colonistIndex(effect.colonistId);
           if (i < 0) break;
@@ -170,8 +178,32 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
         break;
       }
       case 'inventory_delta': {
-        // Stock is infinite at slice (docs/06) — nothing to touch yet. Still journaled via
-        // effect_applied below so the audit trail is complete once stock tracking lands.
+        // docs/06 + docs/09: negative deltas consume only available stock and add actual
+        // replacement cost to COGS (no revenue, no cash); positive deltas add units at no cost.
+        // An unknown item is a no-op (the narrator drops it earlier when it knows the menu).
+        const i = menu.findIndex((m) => m.key === effect.itemKey);
+        if (i < 0) break;
+        const item = menu[i]!;
+        const unitCost = effectiveUnitCost(item, state.economy.supplyCostIndex);
+        let applied: number;
+        if (effect.amount >= 0) {
+          applied = effect.amount;
+        } else {
+          // null stock is a tolerated legacy row (infinite): the request applies in full.
+          applied = 0 - Math.min(-effect.amount, item.stock ?? -effect.amount); // 0 - x avoids -0
+        }
+        if (item.stock !== null) menu[i] = { ...item, stock: item.stock + applied };
+        const costOfGoods = applied < 0 ? -applied * unitCost : 0;
+        tavern = { ...tavern, costOfGoodsToday: tavern.costOfGoodsToday + costOfGoods };
+        entries.push({
+          type: 'inventory_adjusted',
+          itemKey: effect.itemKey,
+          requested: effect.amount,
+          applied,
+          unitCost,
+          costOfGoods,
+          source: effect,
+        });
         break;
       }
       case 'reputation_delta': {
@@ -198,7 +230,7 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
   }
 
   return {
-    state: { ...state, colonists, relationships, tavern },
+    state: { ...state, colonists, relationships, tavern, menu },
     entries,
   };
 }

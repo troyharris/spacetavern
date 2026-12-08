@@ -96,6 +96,66 @@ describe('validateAiResponse — clamping (step 4)', () => {
   });
 });
 
+describe('validateAiResponse — inventory_delta', () => {
+  const menuCtx: ValidationContext = { ...ctx, menuItemKeys: ['swill', 'stout'] };
+  const raw = (amount: number, itemKey = 'swill') =>
+    JSON.stringify({
+      narration: 'A case cracks.',
+      effects: [{ type: 'inventory_delta', itemKey, amount }],
+    });
+
+  it('accepts a known item', () => {
+    expect(expectOk(raw(-1), menuCtx).effects).toEqual([
+      { type: 'inventory_delta', itemKey: 'swill', amount: -1 },
+    ]);
+  });
+
+  it('clamps an oversized delta', () => {
+    const result = expectOk(raw(-500), menuCtx);
+    expect(result.effects[0]).toMatchObject({ type: 'inventory_delta', itemKey: 'swill' });
+    expect(result.report.clamps).toHaveLength(1);
+  });
+
+  it('drops an unknown item when the menu is known', () => {
+    const mixed = JSON.stringify({
+      narration: 'x',
+      effects: [
+        { type: 'inventory_delta', itemKey: 'moonshine', amount: -1 },
+        { type: 'reputation_delta', amount: 1 },
+      ],
+    });
+    const result = expectOk(mixed, menuCtx);
+    expect(result.effects).toEqual([{ type: 'reputation_delta', amount: 1 }]);
+    expect(result.report.drops[0]?.reason).toMatch(/unknown item/);
+  });
+
+  it('drops a structurally invalid delta (non-integer / missing item)', () => {
+    const bad = JSON.stringify({
+      narration: 'x',
+      effects: [
+        { type: 'inventory_delta', itemKey: 'swill', amount: 1.5 },
+        { type: 'inventory_delta', amount: -1 },
+        { type: 'reputation_delta', amount: 1 },
+        { type: 'reputation_delta', amount: 1 },
+        { type: 'reputation_delta', amount: 1 },
+      ],
+    });
+    expect(expectOk(bad, menuCtx).effects).toHaveLength(3);
+  });
+
+  it('drops hostile item keys', () => {
+    const hostile = JSON.stringify({
+      narration: 'x',
+      effects: [
+        { type: 'inventory_delta', itemKey: "swill'; DROP TABLE menu_items;--", amount: -1 },
+        { type: 'reputation_delta', amount: 1 },
+      ],
+    });
+    const result = expectOk(hostile, menuCtx);
+    expect(result.effects).toEqual([{ type: 'reputation_delta', amount: 1 }]);
+  });
+});
+
 describe('validateAiResponse — structural drops (step 2/3)', () => {
   it('drops an unknown effect type', () => {
     const raw = JSON.stringify({

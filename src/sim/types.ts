@@ -180,6 +180,15 @@ export type SimJournalEntry =
       supplyCostIndex: number;
       expiredShoveIds: string[];
     }
+  | {
+      type: 'inventory_adjusted';
+      itemKey: string;
+      requested: number;
+      applied: number;
+      unitCost: number;
+      costOfGoods: number;
+      source: SimEffect;
+    }
   | { type: 'effect_applied'; effect: SimEffect; effectsVersion: string }
   | {
       type: 'memory_added';

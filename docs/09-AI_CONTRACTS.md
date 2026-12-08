@@ -21,20 +21,20 @@ Every task: structured JSON output, a versioned schema, a token budget, and a fi
 
 The complete set of state changes the AI may propose. Anything else in a response is rejected.
 
-| Effect                     | Payload                                                                 | Validation & clamps                                                   |
-| -------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `relationship_delta`       | source, target, dimension (`affinity`\|`romance`), amount               | participants exist & are involved in the beat; \|amount\| ≤ 20        |
-| `mood_delta`               | colonist, amount                                                        | present colonist; \|amount\| ≤ 30                                     |
-| `add_memory`               | colonist, text, importance 1–5, tags                                    | ≤200 chars; ≤3 memories per beat per colonist                         |
-| `update_bio_fact`          | colonist, add/remove fact text                                          | ≤120 chars; bio_facts count cap                                       |
-| `update_relationship_note` | source, target, text                                                    | ≤2 lines                                                              |
-| `colonist_leaves_tavern`   | colonist                                                                | must be present                                                       |
-| `money_delta`              | entity (tavern\|colonist), amount                                       | \|amount\| ≤ cap per entity type; cannot force negative colonist cash |
-| `inventory_delta`          | item, amount                                                            | \|amount\| small (breakage/gift scale, not restocking)                |
-| `reputation_delta`         | amount                                                                  | \|amount\| ≤ 10                                                       |
-| `set_flag`                 | scope (colonist\|tavern\|colony), key from registry, value, expires_day | keys are a registered enum, not free text                             |
-| `schedule_followup`        | hint, participants, earliest_day, expires_day                           | hint ≤200 chars; live-followup cap                                    |
-| `push_economy_index`       | index, amount, decay_days                                               | reserved for Phase 4 global-event tasks; \|amount\| ≤ 0.3             |
+| Effect                     | Payload                                                                 | Validation & clamps                                                              |
+| -------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `relationship_delta`       | source, target, dimension (`affinity`\|`romance`), amount               | participants exist & are involved in the beat; \|amount\| ≤ 20                   |
+| `mood_delta`               | colonist, amount                                                        | present colonist; \|amount\| ≤ 30                                                |
+| `add_memory`               | colonist, text, importance 1–5, tags                                    | ≤200 chars; ≤3 memories per beat per colonist                                    |
+| `update_bio_fact`          | colonist, add/remove fact text                                          | ≤120 chars; bio_facts count cap                                                  |
+| `update_relationship_note` | source, target, text                                                    | ≤2 lines                                                                         |
+| `colonist_leaves_tavern`   | colonist                                                                | must be present                                                                  |
+| `money_delta`              | entity (tavern\|colonist), amount                                       | \|amount\| ≤ cap per entity type; cannot force negative colonist cash            |
+| `inventory_delta`          | item, amount                                                            | \|amount\| small (breakage/gift scale, not restocking); item must be on the menu |
+| `reputation_delta`         | amount                                                                  | \|amount\| ≤ 10                                                                  |
+| `set_flag`                 | scope (colonist\|tavern\|colony), key from registry, value, expires_day | keys are a registered enum, not free text                                        |
+| `schedule_followup`        | hint, participants, earliest_day, expires_day                           | hint ≤200 chars; live-followup cap                                               |
+| `push_economy_index`       | index, amount, decay_days                                               | reserved for Phase 4 global-event tasks; \|amount\| ≤ 0.3                        |
 
 **Deliberately absent:** kill/depart colonist (post-MVP, will be a separate high-tier contract with its own gate), create colonist, set any score, price, or stock level to an absolute value, place restock orders, marry (sim-gated transition), start/clear insolvency, or end the game. Absence from the vocabulary — not prompt instructions — is what makes these impossible.
 

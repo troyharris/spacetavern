@@ -107,6 +107,16 @@ export const dayLedgerClosedPayload = z.object({
   paydayTotal: z.number().int().nonnegative(),
 });
 
+export const inventoryAdjustedPayload = z.object({
+  type: z.literal('inventory_adjusted'),
+  itemKey: z.string().min(1),
+  requested: z.number().int(),
+  applied: z.number().int(),
+  unitCost: z.number().int().nonnegative(),
+  costOfGoods: z.number().int().nonnegative(),
+  source: effectSchema,
+});
+
 export const wagesPaidPayload = z.object({
   type: z.literal('wages_paid'),
   day: z.number().int().positive(),
@@ -254,6 +264,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   dayCompletedPayload,
   upkeepPaidPayload,
   dayLedgerClosedPayload,
+  inventoryAdjustedPayload,
   wagesPaidPayload,
   economyShoveAppliedPayload,
   economyIndicesUpdatedPayload,
@@ -284,6 +295,7 @@ export type MenuPricesSetPayload = z.infer<typeof menuPricesSetPayload>;
 export type RestockOrderSetPayload = z.infer<typeof restockOrderSetPayload>;
 export type RestockArrivedPayload = z.infer<typeof restockArrivedPayload>;
 export type DayCompletedPayload = z.infer<typeof dayCompletedPayload>;
+export type InventoryAdjustedPayload = z.infer<typeof inventoryAdjustedPayload>;
 export type WagesPaidPayload = z.infer<typeof wagesPaidPayload>;
 export type EconomyShoveAppliedPayload = z.infer<typeof economyShoveAppliedPayload>;
 export type EconomyIndicesUpdatedPayload = z.infer<typeof economyIndicesUpdatedPayload>;

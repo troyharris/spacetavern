@@ -13,7 +13,7 @@ import { runMigrations } from '../store/migrations/index.js';
 import { topMemoriesByColonist } from '../store/memoryRepo.js';
 import { createNewGame } from './orchestrator.js';
 import { snapshotToSimState } from './stateMapping.js';
-import { resolveBeatAndSettle } from './testHelpers.js';
+import { advanceAndSettle, letItPassAndSettle, resolveBeatAndSettle } from './testHelpers.js';
 
 // The four canonical scenarios from docs/08 (docs/13 layer 2: "the game's signature behaviors
 // pinned as tests"). Each: brief -> a fixture AI response -> validation -> apply -> state
@@ -275,5 +275,132 @@ describe('canonical scenario: the grand gesture (free drinks forever)', () => {
     expect(before.tavern.cash - after.tavern.cash).toBe(50); // clamped to the docs/09 tavern cap
     const beat = beatRepo.findLiveBeat(db, gameId);
     expect(beat).toBeUndefined();
+  });
+});
+
+describe('canonical scenario: a replacement on the house (docs/06 acceptance)', () => {
+  it('keeps one sale, spends a second unit, and books COGS without a phantom sale', async () => {
+    const { db, gameId } = setupGame();
+
+    // Play real ticks until the room has made exactly one sale (seeded, so deterministic).
+    const idle = createFixtureAiClient({});
+    let guard = 0;
+    while (loadGame(db, gameId)!.tavern.drinksToday < 1) {
+      if (++guard > 200) throw new Error('no sale within 200 ticks');
+      const r = await advanceAndSettle(db, gameId, idle);
+      if (!r.ok && r.reason === 'beat_pending') await letItPassAndSettle(db, gameId, idle);
+    }
+    const before = loadGame(db, gameId)!;
+    const soldKeys = listJournal(db, gameId)
+      .filter((row) => row.type === 'drink_ordered')
+      .map((row) => (row.payload as { item: string }).item);
+    const key = soldKeys.at(-1)!;
+    const item = before.menu.find((m) => m.key === key)!;
+    const sales = before.tavern.drinksToday;
+    const unitCost = Math.max(1, Math.round(item.unitCost * before.economy.supplyCostIndex));
+
+    setupBeatAwaitingInput(db, gameId, [1, 2], [1]);
+    const client = createFixtureAiClient({
+      resolve_player_action: JSON.stringify({
+        narration: 'You slide a fresh glass over. This one is on the house.',
+        stance: 'played',
+        effects: [{ type: 'inventory_delta', itemKey: key, amount: -1 }],
+      }),
+    });
+    await resolveBeatAndSettle(db, gameId, 'A fresh one, on the house.', client);
+    const after = loadGame(db, gameId)!;
+
+    expect(after.menu.find((m) => m.key === key)!.stock).toBe(item.stock! - 1);
+    expect(after.tavern.costOfGoodsToday).toBe(before.tavern.costOfGoodsToday + unitCost);
+    expect(after.tavern.revenueToday).toBe(before.tavern.revenueToday); // no second sale
+    expect(after.tavern.drinksToday).toBe(sales);
+    expect(after.tavern.cash).toBe(before.tavern.cash); // no cash movement
+    expect(after.tavern.otherIncomeToday).toBe(before.tavern.otherIncomeToday);
+    expect(after.tavern.otherExpenseToday).toBe(before.tavern.otherExpenseToday);
+
+    const rows = listJournal(db, gameId);
+    const adjusted = rows.filter((row) => row.type === 'inventory_adjusted');
+    expect(adjusted).toHaveLength(1);
+    expect(adjusted[0]!.payload).toMatchObject({
+      itemKey: key,
+      requested: -1,
+      applied: -1,
+      unitCost,
+      costOfGoods: unitCost,
+      source: { type: 'inventory_delta', itemKey: key, amount: -1 },
+    });
+    const applied = rows.filter((row) => row.type === 'effect_applied');
+    expect(applied).toHaveLength(1);
+    expect(applied[0]!.id).toBeGreaterThan(adjusted[0]!.id); // audit pair is adjacent
+    expect(applied[0]!.id - adjusted[0]!.id).toBe(1);
+    expect(rows.filter((row) => row.type === 'drink_ordered')).toHaveLength(sales);
+  });
+
+  it('applies only the stock that exists and drops unknown items before the sim', async () => {
+    const { db, gameId } = setupGame();
+    const snap = loadGame(db, gameId)!;
+    const key = snap.menu[0]!.key;
+    saveSnapshot(db, {
+      ...snap,
+      menu: snap.menu.map((m) => (m.key === key ? { ...m, stock: 1 } : m)),
+    });
+    setupBeatAwaitingInput(db, gameId, [1, 2], [1]);
+    const client = createFixtureAiClient({
+      resolve_player_action: JSON.stringify({
+        narration: 'A case slips and shatters.',
+        stance: 'played',
+        effects: [
+          { type: 'inventory_delta', itemKey: key, amount: -3 },
+          { type: 'inventory_delta', itemKey: 'moonshine', amount: -1 },
+          { type: 'reputation_delta', amount: -1 },
+        ],
+      }),
+    });
+    await resolveBeatAndSettle(db, gameId, 'I drop the case.', client);
+    const after = loadGame(db, gameId)!;
+    expect(after.menu.find((m) => m.key === key)!.stock).toBe(0);
+    const rows = listJournal(db, gameId);
+    expect(rows.filter((r) => r.type === 'inventory_adjusted')).toHaveLength(1);
+    expect(rows.filter((r) => r.type === 'inventory_adjusted')[0]!.payload).toMatchObject({
+      requested: -3,
+      applied: -1,
+    });
+    expect(rows.filter((r) => r.type === 'effect_rejected')).toHaveLength(1);
+  });
+
+  it('rolls back stock, COGS, and audit rows together when the commit fails late', async () => {
+    const { db, gameId } = setupGame();
+    const snap = loadGame(db, gameId)!;
+    const key = snap.menu[0]!.key;
+    saveSnapshot(db, {
+      ...snap,
+      menu: snap.menu.map((m) => (m.key === key ? { ...m, stock: 4 } : m)),
+    });
+    setupBeatAwaitingInput(db, gameId, [1, 2], [1]);
+    const before = loadGame(db, gameId)!;
+    const journalBefore = listJournal(db, gameId).length;
+    db.exec(`CREATE TRIGGER fail_resolve BEFORE INSERT ON journal
+      WHEN NEW.type = 'beat_resolved' BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
+    const client = createFixtureAiClient({
+      resolve_player_action: JSON.stringify({
+        narration: 'A glass breaks.',
+        stance: 'played',
+        effects: [
+          { type: 'inventory_delta', itemKey: key, amount: -2 },
+          { type: 'money_delta', entity: 'tavern', colonistId: null, amount: -5 },
+        ],
+      }),
+    });
+    // The injected failure rejects the background work; swallow only that expected rejection.
+    const swallow = () => undefined;
+    process.on('unhandledRejection', swallow);
+    await resolveBeatAndSettle(db, gameId, 'Oops.', client).catch(swallow);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    process.off('unhandledRejection', swallow);
+    const after = loadGame(db, gameId)!;
+    expect(after.menu).toEqual(before.menu);
+    expect(after.tavern).toEqual(before.tavern);
+    expect(listJournal(db, gameId).filter((r) => r.type === 'inventory_adjusted')).toEqual([]);
+    expect(listJournal(db, gameId).length).toBe(journalBefore + 1); // only the player_acted row
   });
 });

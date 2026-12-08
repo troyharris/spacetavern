@@ -29,6 +29,8 @@ export interface ValidationContext {
   allColonistIds: number[];
   /** Beat participants (docs/09 rule: referenced colonists must be present *or* a participant). */
   participants: number[];
+  /** Menu item keys; when supplied, inventory_delta on any other item is dropped. */
+  menuItemKeys?: string[];
 }
 
 export interface ClampRecord {
@@ -299,6 +301,15 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
         effect.colonistId === null
       ) {
         drops.push({ effectIndex: index, reason: 'money_delta on a colonist requires colonistId' });
+        return;
+      }
+
+      if (
+        effect.type === 'inventory_delta' &&
+        ctx.menuItemKeys !== undefined &&
+        !ctx.menuItemKeys.includes(effect.itemKey)
+      ) {
+        drops.push({ effectIndex: index, reason: `unknown item "${effect.itemKey}"` });
         return;
       }
 
