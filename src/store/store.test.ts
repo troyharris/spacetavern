@@ -136,6 +136,7 @@ describe('migrations', () => {
       { version: 9, name: 'finite-menu' },
       { version: 10, name: 'game-endings' },
       { version: 11, name: 'colonist-memory-foundation' },
+      { version: 12, name: 'cast-generation' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -454,7 +455,7 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(11);
+    expect(snapshot.schemaVersion).toBe(12);
     expect(snapshot.status).toBe('active');
     expect(snapshot.finishedReason).toBeNull();
     expect(snapshot.finishedDay).toBeNull();
@@ -698,8 +699,8 @@ describe('migration 011 colonist-memory-foundation', () => {
     const ledger = db.prepare('SELECT MAX(version) AS version FROM migrations').get() as {
       version: number;
     };
-    expect(game.schema_version).toBe(11);
-    expect(ledger.version).toBe(11);
+    expect(game.schema_version).toBe(CURRENT_SCHEMA_VERSION);
+    expect(ledger.version).toBe(CURRENT_SCHEMA_VERSION);
   });
 
   it('round-trips presentTicksToday through presence_json and reads a missing value as []', () => {
@@ -1034,5 +1035,46 @@ describe('gameRepo', () => {
       menu: BASE_MENU,
     });
     expect(findActiveGame(db)).toBe(gameId);
+  });
+});
+
+describe('migration 012 cast-generation', () => {
+  it('creates cast_generation_batches, leaves legacy games alone, and constrains status', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const gameId = createGame(db, {
+      name: 'Legacy',
+      seed: 1,
+      colonists: [],
+      player: BASE_PLAYER,
+      tavern: BASE_TAVERN,
+      menu: BASE_MENU,
+    });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM cast_generation_batches').get()).toEqual({ n: 0 });
+    expect(findActiveGame(db)).toBe(gameId);
+
+    const insert = (status: string) =>
+      db
+        .prepare(
+          `INSERT INTO cast_generation_batches (game_id, batch, status, archetypes_json, created_at)
+           VALUES (?, ?, ?, '[]', 'x')`,
+        )
+        .run(gameId, Math.floor(Math.random() * 1e9), status);
+    expect(() => insert('pending')).not.toThrow();
+    expect(() => insert('failed')).not.toThrow();
+    expect(() => insert('bogus')).toThrow(/CHECK/);
+    // games.status accepts 'generating' (no CHECK constraint on that column).
+    expect(() =>
+      db.prepare("UPDATE games SET status = 'generating' WHERE id = ?").run(gameId),
+    ).not.toThrow();
+  });
+
+  it('is idempotent across repeated runMigrations calls', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    runMigrations(db);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM migrations WHERE version = 12').get()).toEqual({
+      n: 1,
+    });
   });
 });

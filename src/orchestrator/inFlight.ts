@@ -35,3 +35,23 @@ export function trackSummaryWork(db: object, gameId: number, work: Promise<void>
   byGame.set(gameId, work);
   void work.finally(() => byGame?.delete(gameId));
 }
+
+// Cast generation (docs/11): one sequential runner per game; a poll or restart must not start a
+// second one while the first is mid-batch.
+const inFlightCastWork = new WeakMap<object, Map<number, Promise<void>>>();
+
+export function getInFlightCastWork(db: object, gameId: number): Promise<void> | undefined {
+  return inFlightCastWork.get(db)?.get(gameId);
+}
+
+export function trackCastWork(db: object, gameId: number, work: Promise<void>): void {
+  let byGame = inFlightCastWork.get(db);
+  if (!byGame) {
+    byGame = new Map();
+    inFlightCastWork.set(db, byGame);
+  }
+  byGame.set(gameId, work);
+  void work.finally(() => {
+    if (byGame?.get(gameId) === work) byGame.delete(gameId);
+  });
+}

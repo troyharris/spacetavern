@@ -231,6 +231,8 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return payload.text;
     case 'day_opened':
       return `Day ${payload.day} begins.`;
+    case 'cast_generated':
+      return `Colony registry sealed. ${payload.colonists.length} colonists on the books.`;
     // Internal bookkeeping entries — never surfaced to the player (docs/09 unresolved, leaning:
     // never; docs/07 "evening ends without firing" is a scheduling event, not a scene). The
     // server (Chunk 6) filters these out of the player-visible log entirely rather than sending
@@ -242,6 +244,7 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'followup_scheduled':
     case 'relationship_kind_changed':
     case 'offscreen_day_simulated':
+    case 'cast_batch_generated':
     case 'beat_created':
     case 'beat_expired':
     case 'ai_task_failed':

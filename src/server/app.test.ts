@@ -6,8 +6,10 @@ import { openDb } from '../store/db.js';
 import type Database from 'better-sqlite3';
 import { runMigrations } from '../store/migrations/index.js';
 import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
-import { TICKS_PER_EVENING } from '../content/tuning.js';
+import { GENERATED_CAST_DAILY_UPKEEP, TICKS_PER_EVENING } from '../content/tuning.js';
 import { advanceResponse, getGameResponse } from '../shared/api.js';
+import { fixtureCastBatchResponse } from '../narrator/castFixture.js';
+import { createGeneratingGame } from '../orchestrator/orchestrator.js';
 import { createApp } from './app.js';
 
 // End-to-end route tests via real HTTP against an ephemeral listener (supertest isn't in the
@@ -18,6 +20,7 @@ let server: Server;
 let baseUrl: string;
 let failNarration = false;
 let failSummary = false;
+let failCast = false;
 
 async function closeServer(serverToClose: Server): Promise<void> {
   // Node's fetch implementation pools keep-alive sockets. Close them explicitly so a test
@@ -34,6 +37,8 @@ async function closeServer(serverToClose: Server): Promise<void> {
 
 function autoClient(): AiClient {
   return createFixtureAiClient({
+    generate_colonist: (request) =>
+      failCast ? 'invalid cast response' : fixtureCastBatchResponse(request),
     narrate_beat: () =>
       failNarration
         ? 'invalid narration response'
@@ -50,6 +55,7 @@ function autoClient(): AiClient {
 beforeEach(async () => {
   failNarration = false;
   failSummary = false;
+  failCast = false;
   db = openDb(':memory:');
   runMigrations(db);
   const app = createApp(db, autoClient());
@@ -75,6 +81,10 @@ afterEach(async () => {
 interface ApiBody {
   error?: string;
   id?: number;
+  status?: string;
+  completedBatches?: number;
+  totalBatches?: number;
+  failed?: boolean;
   games?: {
     id: number;
     name: string;
@@ -121,6 +131,20 @@ async function postJson(
 async function getJson(path: string): Promise<{ status: number; body: ApiBody }> {
   const res = await fetch(`${baseUrl}${path}`);
   return { status: res.status, body: (await res.json()) as ApiBody };
+}
+
+/** Starts a game over HTTP and polls `/setup` until cast generation finalizes it. */
+async function createReadyGame(
+  input: { playerName: string; backstory: string } = { playerName: 'Riley', backstory: '' },
+): Promise<{ status: number; body: ApiBody }> {
+  const created = await postJson('/api/games', input);
+  if (created.status !== 200) return created;
+  for (let i = 0; i < 200; i++) {
+    const setup = await getJson(`/api/games/${created.body.id as number}/setup`);
+    if (setup.body.status === 'active') return created;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('createReadyGame: timed out waiting for cast generation');
 }
 
 async function putJson(path: string, body: unknown): Promise<{ status: number; body: ApiBody }> {
@@ -172,7 +196,7 @@ describe('server routes — end-to-end via HTTP', () => {
     const empty = await getJson('/api/games');
     expect(empty.body.games).toEqual([]);
 
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: 'A drifter.' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: 'A drifter.' });
     expect(created.status).toBe(200);
     const gameId = created.body.id as number;
 
@@ -187,13 +211,13 @@ describe('server routes — end-to-end via HTTP', () => {
     expect(fetched.body.pendingBeat).toBeNull();
   });
 
-  it('regression: creating a second game (same starter-cast colonist ids) succeeds', async () => {
+  it('regression: creating a second game (same generated-cast colonist ids) succeeds', async () => {
     // This is exactly the flow that surfaced the colonists.id UNIQUE-constraint bug: click "New
     // Game" a second time from the games list, in the same database.
-    const first = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const first = await createReadyGame({ playerName: 'Riley', backstory: '' });
     expect(first.status).toBe(200);
 
-    const second = await postJson('/api/games', { playerName: 'Sam', backstory: '' });
+    const second = await createReadyGame({ playerName: 'Sam', backstory: '' });
     expect(second.status).toBe(200);
     expect(second.body.id).not.toBe(first.body.id);
 
@@ -202,7 +226,7 @@ describe('server routes — end-to-end via HTTP', () => {
 
     const secondFetched = await getJson(`/api/games/${second.body.id as number}`);
     expect(secondFetched.status).toBe(200);
-    expect(secondFetched.body.colonists).toHaveLength(5);
+    expect(secondFetched.body.colonists).toHaveLength(25);
   });
 
   it('rejects an empty player name on new game with 400', async () => {
@@ -216,7 +240,7 @@ describe('server routes — end-to-end via HTTP', () => {
   });
 
   it('advances through beat_pending, resolves via respond, and reaches evening_over', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     let sawBeatPending = false;
@@ -254,7 +278,7 @@ describe('server routes — end-to-end via HTTP', () => {
 
   it('exposes an explicit retry route when opening narration fails', async () => {
     failNarration = true;
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     for (let ticksRun = 0; ticksRun < 8; ticksRun++) {
@@ -270,7 +294,7 @@ describe('server routes — end-to-end via HTTP', () => {
   });
 
   it('closes and opens the day, and the summary appears on the closed game', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     for (let ticksRun = 0; ticksRun < 8;) {
@@ -300,7 +324,7 @@ describe('server routes — end-to-end via HTTP', () => {
   }, 10000);
 
   it('keeps a failed daily summary closed and retries it explicitly', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     for (let ticksRun = 0; ticksRun < 8;) {
@@ -331,7 +355,7 @@ describe('server routes — end-to-end via HTTP', () => {
   }, 10000);
 
   it('validates, persists, and idempotently applies complete management plans', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     const wrongPhase = await putJson(`/api/games/${gameId}/management`, {
@@ -389,7 +413,7 @@ describe('server routes — end-to-end via HTTP', () => {
   }, 10000);
 
   it('rejects management and opening for a finished closed game', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
     await finishEveningOverHttp(gameId);
     await postJson(`/api/games/${gameId}/close-day`);
@@ -408,7 +432,7 @@ describe('server routes — end-to-end via HTTP', () => {
 
 describe('between-days views', () => {
   it('serves a parseable menu, economy and null ledger during the evening', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
     const res = await getJson(`/api/games/${gameId}`);
     const view = getGameResponse.parse(res.body);
@@ -421,7 +445,7 @@ describe('between-days views', () => {
   });
 
   it('quotes through the supply-cost index and reports stock status at the boundaries', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
     db.prepare('UPDATE economy SET supply_cost_index = 1.5 WHERE game_id = ?').run(gameId);
     const stocks: Record<string, number> = { swill: 0, lager: 5, imported_spirit: 6 };
@@ -442,7 +466,7 @@ describe('between-days views', () => {
   });
 
   it('returns the menu with every advance so the status strip tracks sales', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
     db.prepare('UPDATE menu_items SET stock = 3 WHERE game_id = ? AND item_key = ?').run(
       gameId,
@@ -455,7 +479,7 @@ describe('between-days views', () => {
   });
 
   it('serves a reconciled ledger when closed, and a saved plan survives a re-GET', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
     await finishEveningOverHttp(gameId);
     expect((await postJson(`/api/games/${gameId}/close-day`)).status).toBe(200);
@@ -463,7 +487,7 @@ describe('between-days views', () => {
     const closed = getGameResponse.parse((await getJson(`/api/games/${gameId}`)).body);
     const ledger = closed.ledger!;
     expect(ledger.day).toBe(1);
-    expect(ledger.upkeep).toBe(18);
+    expect(ledger.upkeep).toBe(GENERATED_CAST_DAILY_UPKEEP);
     expect(ledger.grossMargin).toBe(ledger.salesRevenue - ledger.costOfGoods);
     expect(ledger.cashMovement).toBe(ledger.closingCash - ledger.openingCash);
     expect(ledger.closingCash).toBe(
@@ -538,7 +562,7 @@ describe('server routes — insolvency and finished games', () => {
   }
 
   it('surfaces the insolvency notice, then the authored ending, and rejects every mutation', async () => {
-    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
     const gameId = created.body.id as number;
 
     await forceClose(gameId, -100);
@@ -590,4 +614,86 @@ describe('server routes — insolvency and finished games', () => {
     const after = await getJson(`/api/games/${gameId}`);
     expect(after.body.journal).toEqual(finished.body.journal);
   }, 10000);
+});
+
+describe('server routes — cast generation', () => {
+  async function waitForSetup(
+    gameId: number,
+    predicate: (body: ApiBody) => boolean,
+  ): Promise<ApiBody> {
+    for (let i = 0; i < 200; i++) {
+      const setup = await getJson(`/api/games/${gameId}/setup`);
+      if (predicate(setup.body)) return setup.body;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('waitForSetup: timed out');
+  }
+
+  it('POST /api/games returns an id immediately; the game generates then becomes active', async () => {
+    failCast = true; // hold the game in `generating` deterministically
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    expect(created.status).toBe(200);
+    const gameId = created.body.id as number;
+
+    const listed = await getJson('/api/games');
+    expect(listed.body.games![0]!.status).toBe('generating');
+
+    const generating = await getJson(`/api/games/${gameId}`);
+    expect(generating.status).toBe(409);
+    expect(generating.body.error).toBe('game_generating');
+
+    // Every game-scoped route answers 409 game_generating rather than 500ing.
+    for (const route of ['advance', 'close-day', 'open-day', 'pass', 'respond']) {
+      const res = await postJson(`/api/games/${gameId}/${route}`, { text: 'hi' });
+      expect(res.status, route).toBe(409);
+      expect(res.body.error, route).toBe('game_generating');
+    }
+    expect((await getJson(`/api/games/${gameId}/beat`)).status).toBe(409);
+
+    const stalled = await waitForSetup(gameId, (b) => b.failed === true);
+    expect(stalled).toEqual({
+      status: 'generating',
+      completedBatches: 0,
+      totalBatches: 5,
+      failed: true,
+    });
+
+    failCast = false;
+    const retried = await postJson(`/api/games/${gameId}/setup/retry`);
+    expect(retried.status).toBe(200);
+    const done = await waitForSetup(gameId, (b) => b.status === 'active');
+    expect(done).toEqual({ status: 'active', completedBatches: 5, totalBatches: 5, failed: false });
+
+    const fetched = await getJson(`/api/games/${gameId}`);
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.colonists).toHaveLength(25);
+    expect(fetched.body.journal!.some((l) => l.type === 'cast_generated')).toBe(true);
+    expect(fetched.body.journal!.some((l) => l.type === 'cast_batch_generated')).toBe(false);
+    expect(fetched.body.journal!.some((l) => l.type === 'ai_task_failed')).toBe(false);
+  });
+
+  it('retry answers 409 when nothing failed and 404 for an unknown game', async () => {
+    const created = await createReadyGame();
+    const gameId = created.body.id as number;
+    const retry = await postJson(`/api/games/${gameId}/setup/retry`);
+    expect(retry.status).toBe(409);
+    expect(retry.body.error).toBe('nothing_to_retry');
+    expect((await postJson('/api/games/999999/setup/retry')).status).toBe(404);
+    expect((await getJson('/api/games/999999/setup')).status).toBe(404);
+  });
+
+  it('GET /setup resumes a pending batch that nothing has in flight (after a restart)', async () => {
+    // Created straight in the database, as a restarted server would find it: pending, no runner.
+    const gameId = createGeneratingGame(db, { playerName: 'Riley', backstory: '' }, { seed: 3 });
+    const first = await getJson(`/api/games/${gameId}/setup`);
+    expect(first.status).toBe(200);
+    expect(first.body.status).toBe('generating');
+    const done = await waitForSetup(gameId, (b) => b.status === 'active');
+    expect(done.completedBatches).toBe(5);
+  });
+
+  it('rejects malformed ids on the setup routes', async () => {
+    expect((await getJson('/api/games/abc/setup')).status).toBe(400);
+    expect((await postJson('/api/games/abc/setup/retry')).status).toBe(400);
+  });
 });

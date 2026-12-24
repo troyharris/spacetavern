@@ -186,6 +186,64 @@ export const DAILY_SUMMARY_JSON_SCHEMA = responseSchema(
   ['narration', 'effects'],
 );
 
+// generate_colonist (docs/09, Phase 3 Contract 8): one batch of 5 colonists. The AI supplies only
+// names, a backstory, and bio facts — never stats, jobs, traits, wages, or cash. Structural bounds
+// live here; word-count, charset, and name-uniqueness rules live in narrator/castBatch.ts.
+export const CAST_BATCH_SIZE = 5;
+export const CAST_NAME_CANDIDATE_PATTERN = "^[A-Za-zÀ-ÿ' -]{2,24}$";
+export const CAST_BACKSTORY_MIN_WORDS = 80;
+export const CAST_BACKSTORY_MAX_WORDS = 180;
+// Generous hard cap on characters so hostile or runaway text is bounded before word counting.
+export const CAST_BACKSTORY_MAX_CHARS = 1600;
+
+export const GENERATE_COLONIST_JSON_SCHEMA = responseSchema(
+  {
+    colonists: {
+      type: 'array',
+      minItems: CAST_BATCH_SIZE,
+      maxItems: CAST_BATCH_SIZE,
+      items: responseSchema(
+        {
+          slot: { type: 'integer', minimum: 1, maximum: CAST_BATCH_SIZE },
+          nameCandidates: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 3,
+            items: { type: 'string', minLength: 2, maxLength: 24 },
+          },
+          backstory: { type: 'string', minLength: 1, maxLength: CAST_BACKSTORY_MAX_CHARS },
+          bioFacts: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 4,
+            items: { type: 'string', minLength: 1, maxLength: BIO_FACT_TEXT_MAX_CHARS },
+          },
+        },
+        ['slot', 'nameCandidates', 'backstory', 'bioFacts'],
+      ),
+    },
+  },
+  ['colonists'],
+);
+
+export const generateColonistResponse = z
+  .object({
+    colonists: z
+      .array(
+        z
+          .object({
+            slot: z.number().int().min(1).max(CAST_BATCH_SIZE),
+            nameCandidates: z.array(z.string()).min(1).max(3),
+            backstory: z.string().max(CAST_BACKSTORY_MAX_CHARS),
+            bioFacts: z.array(z.string().max(BIO_FACT_TEXT_MAX_CHARS)).min(2).max(4),
+          })
+          .strict(),
+      )
+      .length(CAST_BATCH_SIZE),
+  })
+  .strict();
+export type GenerateColonistResponse = z.infer<typeof generateColonistResponse>;
+
 const relationshipDelta = z
   .object({
     type: z.literal('relationship_delta'),

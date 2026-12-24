@@ -8,7 +8,13 @@ import { createApp } from './app.js';
 // AI is a required runtime dependency. Validate it before touching world state.
 const configPath = process.env['SPACE_TAVERN_CONFIG'] ?? join(defaultDataDir(), 'config.json');
 const aiConfig = loadAiConfig(configPath);
-assertAiTasksConfigured(aiConfig, ['narrate_beat', 'resolve_player_action', 'daily_summary']);
+assertAiTasksConfigured(aiConfig, [
+  'narrate_beat',
+  'resolve_player_action',
+  'daily_summary',
+  'generate_colonist',
+  'compress_diary',
+]);
 const aiClient = createAiClient(aiConfig);
 
 const dbPath = defaultDbPath();

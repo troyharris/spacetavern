@@ -3,11 +3,19 @@ import { WORLD_BIBLE } from '../content/world-bible.js';
 import type { SimEffect } from '../sim/effects.js';
 import {
   DAILY_SUMMARY_JSON_SCHEMA,
+  GENERATE_COLONIST_JSON_SCHEMA,
   NARRATE_BEAT_JSON_SCHEMA,
   RESOLVE_PLAYER_ACTION_JSON_SCHEMA,
   type Stance,
 } from '../shared/effects.js';
 import { renderBeatPrompt, type BeatBrief } from './brief.js';
+import {
+  castBatchSystemPrompt,
+  castBatchUserPrompt,
+  validateCastBatch,
+  type CastBatchRequest,
+  type ValidatedBatchColonist,
+} from './castBatch.js';
 import { validateAiResponse, type ValidationContext, type ValidationReport } from './validate.js';
 
 // The three slice AI tasks (docs/09 task table): narrate_beat, resolve_player_action,
@@ -224,5 +232,67 @@ export async function dailySummary(client: AiClient, daySlice: string): Promise<
     requestSystem: system,
     requestUser: user,
     attempts: validated.attempts,
+  };
+}
+
+export type CastBatchTaskResult =
+  | {
+      outcome: 'ok';
+      colonists: ValidatedBatchColonist[];
+      model: string;
+      latencyMs: number;
+      requestSystem: string;
+      requestUser: string;
+      attempts: AttemptRecord[];
+    }
+  | { outcome: 'failed'; requestSystem: string; requestUser: string; attempts: AttemptRecord[] };
+
+/** generate_colonist (docs/09 Contract 8): one batch of 5. The ordinary retry ladder applies;
+ * after it the caller marks the batch failed and waits for an explicit retry. */
+export async function generateColonistBatch(
+  client: AiClient,
+  request: CastBatchRequest,
+): Promise<CastBatchTaskResult> {
+  const system = castBatchSystemPrompt();
+  const user = castBatchUserPrompt(request);
+  const ctx = { playerName: request.playerName, takenNames: request.takenNames };
+
+  const result = await client.completeTask({
+    task: 'generate_colonist',
+    system,
+    user,
+    jsonSchema: GENERATE_COLONIST_JSON_SCHEMA,
+    validate: (text) => {
+      const v = validateCastBatch(text, ctx);
+      return v.outcome === 'ok'
+        ? { ok: true }
+        : { ok: false, errorReport: v.reason, validationReport: { failReason: v.reason } };
+    },
+  });
+  if (result.outcome !== 'ok') {
+    return {
+      outcome: 'failed',
+      requestSystem: system,
+      requestUser: user,
+      attempts: result.attempts,
+    };
+  }
+  const validated = validateCastBatch(result.text, ctx);
+  if (validated.outcome !== 'ok') {
+    return {
+      outcome: 'failed',
+      requestSystem: system,
+      requestUser: user,
+      attempts: result.attempts,
+    };
+  }
+  return {
+    outcome: 'ok',
+    colonists: validated.colonists,
+    model: result.model,
+    latencyMs: result.latencyMs,
+    requestSystem: system,
+    requestUser: user,
+    attempts: result.attempts,
   };
 }

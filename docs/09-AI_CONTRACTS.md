@@ -164,3 +164,19 @@ quote):` with opening + entries. Never shown to the player.
     appears, and keeps every other line verbatim — including `stock_out` lines, which are bounded by
     the seat count (12 × 8 ticks). `colonist_turned_away` joins the tally (added in Step 4, 2026-12-24).
   - `relationship_kind_changed` is a journal bookkeeping type (empty render, never player-facing).
+- 2026-12-24 — Phase 3 Step 6 implemented `generate_colonist` and the cast-generation lifecycle
+  (`narrator/castBatch.ts`, `narrator/tasks.ts#generateColonistBatch`, `orchestrator/castGeneration.ts`):
+  - Validation follows the contract exactly, with three small tightenings: a name candidate must also
+    contain at least one letter (the charset alone admits `"--"` or two spaces); slots are processed
+    in ascending order so the "first unique candidate" choice is deterministic whatever order the model
+    lists them; and a hard 1,600-character backstory cap in the shared schema bounds hostile text
+    before words are counted. Stat-like extra keys fail the strict response schema (the AI never sets
+    stats). The structured-output JSON schema is `GENERATE_COLONIST_JSON_SCHEMA` in `shared/effects.ts`.
+  - The user prompt is `The keeper's name`, `Names already taken`, and one `Slot N (colonist #id)` line
+    per archetype (job, age, pronouns, traits, seed). Wage, cash, mood, and sociability are never sent.
+    Tone constraints come from the world bible in the system prompt. It stays far under the 8,000-char
+    `generate_colonist` budget (asserted in tests).
+  - `ai_task_failed.task` adds `generate_colonist` (`compress_diary` is added in Step 7). A failed batch
+    is journaled once and never silently retried: neither the setup poll nor the startup check retries a
+    `failed` batch; only `POST /setup/retry` does.
+  - New games persist `GENERATED_CAST_DAILY_UPKEEP` (30, docs/06) as the tavern's upkeep.

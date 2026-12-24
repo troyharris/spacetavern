@@ -96,3 +96,20 @@ describe('resolveApiKey', () => {
     expect(resolveApiKey({ baseUrl: 'x' })).toBeUndefined();
   });
 });
+
+describe('config.example.json', () => {
+  it('configures every required startup task, including the Phase 3 cast and diary tasks', () => {
+    const config = loadAiConfig(join(process.cwd(), 'config.example.json'));
+    expect(() =>
+      assertAiTasksConfigured(config, [
+        'narrate_beat',
+        'resolve_player_action',
+        'daily_summary',
+        'generate_colonist',
+        'compress_diary',
+      ]),
+    ).not.toThrow();
+    expect(config.tasks['generate_colonist']?.timeoutMs).toBe(60000);
+    expect(config.tasks['compress_diary']?.timeoutMs).toBe(60000);
+  });
+});

@@ -99,7 +99,7 @@ export interface PlayerRow {
 }
 
 export type GamePhase = 'evening' | 'closed';
-export type GameStatus = 'active' | 'finished';
+export type GameStatus = 'generating' | 'active' | 'finished';
 export type FinishedReason = 'bankruptcy';
 
 export interface GameSnapshot {
@@ -231,45 +231,39 @@ export interface JournalRow {
   payload: unknown;
 }
 
-export function createGame(
-  db: Database.Database,
-  input: {
+export interface WorldRowsInput {
+  colonists: ColonistInput[];
+  tavern: {
+    cash: number;
+    reputation: number;
+    openingCash?: number;
+    costOfGoodsToday?: number;
+    restockSpendToday?: number;
+    otherIncomeToday?: number;
+    otherExpenseToday?: number;
+    upkeep?: number;
+    insolvencySinceDay?: number | null;
+  };
+  menu: {
+    key: string;
     name: string;
-    seed: number;
-    colonists: ColonistInput[];
-    player: { name: string; backstory: string };
-    tavern: {
-      cash: number;
-      reputation: number;
-      openingCash?: number;
-      costOfGoodsToday?: number;
-      restockSpendToday?: number;
-      otherIncomeToday?: number;
-      otherExpenseToday?: number;
-      upkeep?: number;
-      insolvencySinceDay?: number | null;
-    };
-    menu: {
-      key: string;
-      name: string;
-      displayOrder?: number;
-      unitCost?: number;
-      referencePrice?: number;
-      price: number;
-      stock: number | null;
-      pendingRestock?: number;
-    }[];
-    economy?: EconomyRow;
-  },
-): number {
-  const result = db
-    .prepare(
-      `INSERT INTO games (name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
-       VALUES (?, ?, ?, 'active', 1, 0, 'evening', ?, '{}')`,
-    )
-    .run(input.name, new Date().toISOString(), input.seed, CURRENT_SCHEMA_VERSION);
-  const gameId = Number(result.lastInsertRowid);
+    displayOrder?: number;
+    unitCost?: number;
+    referencePrice?: number;
+    price: number;
+    stock: number | null;
+    pendingRestock?: number;
+  }[];
+  economy?: EconomyRow;
+}
 
+/** Inserts the colonist, tavern, menu, and economy rows for an existing game. Shared by
+ * `createGame` and the cast-generation finalize transaction (docs/09 Contract 8). */
+export function insertWorldRows(
+  db: Database.Database,
+  gameId: number,
+  input: WorldRowsInput,
+): void {
   const insertColonist = db.prepare(
     `INSERT INTO colonists
        (id, game_id, name, age, pronouns, sociability, presence_json, job, wage_rate,
@@ -299,12 +293,6 @@ export function createGame(
       JSON.stringify(colonist.bioFacts),
     );
   }
-
-  db.prepare('INSERT INTO player (game_id, name, backstory) VALUES (?, ?, ?)').run(
-    gameId,
-    input.player.name,
-    input.player.backstory,
-  );
 
   db.prepare(
     `INSERT INTO tavern
@@ -354,7 +342,58 @@ export function createGame(
     `INSERT INTO economy (game_id, wage_index, supply_cost_index, active_shoves_json)
      VALUES (?, ?, ?, ?)`,
   ).run(gameId, economy.wageIndex, economy.supplyCostIndex, JSON.stringify(economy.activeShoves));
+}
 
+export function insertPlayer(
+  db: Database.Database,
+  gameId: number,
+  player: { name: string; backstory: string },
+): void {
+  db.prepare('INSERT INTO player (game_id, name, backstory) VALUES (?, ?, ?)').run(
+    gameId,
+    player.name,
+    player.backstory,
+  );
+}
+
+/** Inserts the `games` row only. `status` is 'active' for the starter path and 'generating' for
+ * the AI cast path, where world rows are inserted at finalize. */
+export function insertGameRow(
+  db: Database.Database,
+  input: {
+    name: string;
+    seed: number;
+    status: GameStatus;
+    rngPositions?: Record<string, number>;
+  },
+): number {
+  const result = db
+    .prepare(
+      `INSERT INTO games (name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
+       VALUES (?, ?, ?, ?, 1, 0, 'evening', ?, ?)`,
+    )
+    .run(
+      input.name,
+      new Date().toISOString(),
+      input.seed,
+      input.status,
+      CURRENT_SCHEMA_VERSION,
+      JSON.stringify(input.rngPositions ?? {}),
+    );
+  return Number(result.lastInsertRowid);
+}
+
+export function createGame(
+  db: Database.Database,
+  input: WorldRowsInput & {
+    name: string;
+    seed: number;
+    player: { name: string; backstory: string };
+  },
+): number {
+  const gameId = insertGameRow(db, { name: input.name, seed: input.seed, status: 'active' });
+  insertPlayer(db, gameId, input.player);
+  insertWorldRows(db, gameId, input);
   return gameId;
 }
 
@@ -488,7 +527,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
 }
 
 function parseStatus(value: string, gameId: number): GameStatus {
-  if (value !== 'active' && value !== 'finished') {
+  if (value !== 'generating' && value !== 'active' && value !== 'finished') {
     throw new Error(`loadGame: invalid status ${value} for game ${gameId}`);
   }
   return value;
@@ -547,7 +586,7 @@ export function getGameStatus(db: Database.Database, gameId: number): GameStatus
   const row = db.prepare('SELECT status FROM games WHERE id = ?').get(gameId) as
     { status: string } | undefined;
   if (!row) return undefined;
-  if (row.status !== 'active' && row.status !== 'finished') {
+  if (row.status !== 'generating' && row.status !== 'active' && row.status !== 'finished') {
     throw new Error(`getGameStatus: invalid status ${row.status} for game ${gameId}`);
   }
   return row.status;

@@ -5,6 +5,7 @@ import { loadAiConfig } from '../ai/config.js';
 import { resolvePlayerAction } from '../narrator/tasks.js';
 import { resolutionNarrationLeavesBeatOpen } from '../narrator/validate.js';
 import { defaultDataDir } from '../store/db.js';
+import { printCastReport, runCastSuite } from './castSuite.js';
 import { EVAL_SCENARIOS } from './scenarios.js';
 
 // Layer 4 (docs/13): NOT run in CI — costs money, runs deliberately (`npm run evals`) against a
@@ -39,6 +40,26 @@ async function main(): Promise<void> {
   const runId = new Date().toISOString().replace(/[:.]/g, '-');
   const resultsDir = join(process.cwd(), 'eval-results', runId);
   mkdirSync(resultsDir, { recursive: true });
+
+  // `npm run evals -- --suite cast [--casts N]` runs the cast-generation suite instead (docs/13).
+  const args = process.argv.slice(2);
+  const suiteIndex = args.indexOf('--suite');
+  const suite = suiteIndex >= 0 ? args[suiteIndex + 1] : undefined;
+  if (suite === 'cast') {
+    const castsIndex = args.indexOf('--casts');
+    const casts = castsIndex >= 0 ? Number(args[castsIndex + 1]) : undefined;
+    if (casts !== undefined && (!Number.isInteger(casts) || casts < 1)) {
+      throw new Error('--casts must be a positive integer');
+    }
+    const report = await runCastSuite(client, {
+      ...(casts !== undefined ? { casts } : {}),
+      resultsDir,
+    });
+    printCastReport(report, resultsDir);
+    writeFileSync(join(resultsDir, '_summary.json'), JSON.stringify({ runId, report }, null, 2));
+    return;
+  }
+  if (suite !== undefined) throw new Error(`unknown eval suite "${suite}" (known: cast)`);
 
   const reports: ScenarioReport[] = [];
 

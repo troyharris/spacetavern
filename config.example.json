@@ -23,6 +23,18 @@
       "endpoint": "default",
       "structuredOutput": "json_schema",
       "timeoutMs": 30000
+    },
+    "generate_colonist": {
+      "model": "gpt-4.1",
+      "endpoint": "default",
+      "structuredOutput": "json_schema",
+      "timeoutMs": 60000
+    },
+    "compress_diary": {
+      "model": "gpt-4.1-mini",
+      "endpoint": "default",
+      "structuredOutput": "json_schema",
+      "timeoutMs": 60000
     }
   }
 }

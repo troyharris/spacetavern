@@ -104,3 +104,8 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
   - **Log history:** the log opens on the last two days and an "Earlier days" control fetches and
     prepends prior days (`11`).
   - **Settings** remains Phase 5; the screen inventory above is otherwise unchanged.
+
+- 2026-12-24 — Phase 3 Step 6 implemented the Generating screen (`src/ui/Generating.tsx`): a polite
+  `role="status"` line, a native `<progress>` bar, a `role="alert"` failure notice with a **Retry
+  registration** button (full-width, ≥ 44 px tall below 480 px), and a **Games list** exit. Selecting a
+  `[GENERATING]` row in the games list reopens the screen and resumes generation.

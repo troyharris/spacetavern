@@ -126,3 +126,10 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
   off-screen-step step (mood values and the new journal entry only); prompt snapshots move in the
   hot-context/budget step; each re-bless lists every changed file and why. The migration corpus adds
   a schema-10 `phase2.db` in Phase 3 Step 11.
+- 2026-12-24 — Phase 3 Step 6 shipped the cast eval suite (`src/evals/castSuite.ts`):
+  `npm run evals -- --suite cast [--casts N]` (default 20) runs full 5-batch casts through the real
+  ladder and reports first-pass validity, validity after retry, name-uniqueness rejections, and
+  complete / all-distinct casts, dumping each batch response. It has **not** been run live (keeper-run
+  at Step 12). Network-free coverage: batch validation, sequential lifecycle, crash seams
+  (before/after batch commit, during and after finalize), the real two-attempt ladder with explicit
+  retry, and 20 seeds to an active game.

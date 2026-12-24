@@ -13,15 +13,18 @@ import {
 import {
   advance,
   closeDay,
-  createNewGame,
+  createGeneratingGame,
   getPendingBeat,
+  getSetupProgress,
   letItPass,
   listGames,
   openDay,
   resolveBeat,
   retryBeatNarration,
+  retryCastGeneration,
   runStartupIntegrityCheck,
   setManagementPlan,
+  startCastGeneration,
 } from '../orchestrator/orchestrator.js';
 import {
   advanceResponse,
@@ -34,6 +37,7 @@ import {
   newGameResponse,
   okResponse,
   respondRequest,
+  setupResponse,
   type AdvanceResponse,
   type AiStatusView,
   type BeatPollResponse,
@@ -51,7 +55,7 @@ import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { getLatestOutcome } from '../store/aiLog.js';
 import { getDailyLedger } from '../store/dailyLedgerRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
-import { listJournal, loadGame, type GameSnapshot } from '../store/gameRepo.js';
+import { getGameStatus, listJournal, loadGame, type GameSnapshot } from '../store/gameRepo.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const uiDist = join(__dirname, '../ui');
@@ -78,6 +82,7 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'beat_resolution_failed',
   'day_summary',
   'day_opened',
+  'cast_generated',
   'insolvency_started',
   'insolvency_warning',
   'solvency_restored',
@@ -237,12 +242,51 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
       res.status(400).json(errorResponse.parse({ error: 'invalid new-game request' }));
       return;
     }
-    const gameId = createNewGame(db, {
+    const gameId = createGeneratingGame(db, {
       name: parsed.data.gameName,
       playerName: parsed.data.playerName,
       backstory: parsed.data.backstory,
     });
+    startCastGeneration(db, gameId, aiClient); // async; the UI polls GET /setup
     res.json(newGameResponse.parse({ id: gameId }));
+  });
+
+  // A generating game has no world rows yet (docs/09 Contract 8): everything except the setup
+  // routes answers 409 until finalize flips it to active.
+  app.use('/api/games/:id', (req, res, next) => {
+    const gameId = Number(req.params['id']);
+    if (!Number.isInteger(gameId)) return next();
+    if (req.path === '/setup' || req.path === '/setup/retry') return next();
+    if (getGameStatus(db, gameId) === 'generating') {
+      res.status(409).json(errorResponse.parse({ error: 'game_generating' }));
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/games/:id/setup', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+    const progress = getSetupProgress(db, gameId, aiClient);
+    if (!progress) {
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
+      return;
+    }
+    res.json(setupResponse.parse(progress));
+  });
+
+  app.post('/api/games/:id/setup/retry', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+    if (getGameStatus(db, gameId) === undefined) {
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
+      return;
+    }
+    if (!retryCastGeneration(db, gameId, aiClient)) {
+      res.status(409).json(errorResponse.parse({ error: 'nothing_to_retry' }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
   });
 
   app.get('/api/games/:id', (req, res) => {

@@ -127,3 +127,9 @@ game.day − 1`; `GET /api/games/:id/journal?day=N` returns one day's lines; the
     unchanged and `sim/` still imports nothing.
   - **Performance ceilings** (generous, to avoid flakes): `advance` median < 50 ms and p95 < 150 ms
     with 25 colonists; `GET /api/games/:id` < 200 ms on day 30.
+
+- 2026-12-24 — Phase 3 Step 6 implemented the cast-generation lifecycle as described above.
+  `orchestrator/castGeneration.ts` runs the batches; `inFlight.ts` tracks one runner per game.
+  `GET /setup`, `POST /games`, and the startup integrity check all call `startCastGeneration`, which is a
+  no-op while a runner is in flight or a batch is `failed`. `POST /api/games` no longer creates the
+  starter cast over HTTP; `createNewGame` (starter cast) remains the test, dev, and golden path.

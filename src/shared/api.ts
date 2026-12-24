@@ -20,7 +20,7 @@ export const beatStatusView = z.enum([
   'resolving',
 ]);
 
-export const gameStatusView = z.enum(['active', 'finished']);
+export const gameStatusView = z.enum(['generating', 'active', 'finished']);
 export const finishedReasonView = z.enum(['bankruptcy']);
 
 export const gameListItemView = z.object({
@@ -184,6 +184,16 @@ export const managementRequest = z
   })
   .strict();
 
+export const CAST_TOTAL_BATCHES = 5;
+
+export const setupResponse = z.object({
+  status: gameStatusView,
+  completedBatches: z.number().int().min(0).max(CAST_TOTAL_BATCHES),
+  totalBatches: z.literal(CAST_TOTAL_BATCHES),
+  /** True when a batch exhausted its retry ladder and waits for an explicit retry. */
+  failed: z.boolean(),
+});
+
 export const okResponse = z.object({ ok: z.literal(true) });
 
 export const errorResponse = z.object({ error: z.string() });
@@ -212,5 +222,6 @@ export type AdvanceResponse = z.infer<typeof advanceResponse>;
 export type BeatPollResponse = z.infer<typeof beatPollResponse>;
 export type RespondRequest = z.infer<typeof respondRequest>;
 export type ManagementRequest = z.infer<typeof managementRequest>;
+export type SetupResponse = z.infer<typeof setupResponse>;
 export type OkResponse = z.infer<typeof okResponse>;
 export type ErrorResponse = z.infer<typeof errorResponse>;

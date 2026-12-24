@@ -208,3 +208,11 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
 - 2026-12-08 — Phase 3 Step 2 implemented the bounded memory query (`memoryCandidatesByColonist`):
   `importance = 5 OR day > currentDay − 240`, ordered importance desc, day desc, id desc,
   `LIMIT 50` per colonist. No schema change; decay math stays in `sim/memory.ts`.
+
+- 2026-12-24 — Phase 3 Step 6 implemented migration 012 `cast-generation`
+  (`store/migrations/012-cast-generation.ts`, `store/castGenerationRepo.ts`). `status` carries a CHECK
+  (`pending|failed|complete`); `games.status` gains `generating`. A generating game has a `games`
+  row, a `player` row, `game_created`, and five batch rows only; colonists, tavern, menu, and economy
+  rows exist only after finalize, so `loadGame` must not be called for a generating game (the server
+  answers 409 `game_generating` for every route except the two setup routes). The `cast` RNG stream's
+  position is stored at creation; finalize resumes from it for the day-1 beat draw and saves the result.

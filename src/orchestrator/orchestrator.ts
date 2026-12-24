@@ -51,6 +51,7 @@ import {
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import { getInFlightSummaryWork, trackSummaryWork } from './inFlight.js';
 import { appendAttemptLogs } from './aiLogging.js';
+import { startCastGeneration } from './castGeneration.js';
 
 // The only writer (docs/11): owns the tick protocol, the beat lifecycle (via beats.ts), and the
 // day cycle. AI calls happen OUTSIDE transactions throughout (docs/10).
@@ -543,8 +544,20 @@ export function runStartupIntegrityCheck(
   gameId: number,
   aiClient: AiClient,
 ): void {
+  // A game still generating its cast has no beats or summaries; resume its pending batch only.
+  // Failed batches wait for the explicit retry (startCastGeneration declines them).
+  if (getGameStatus(db, gameId) === 'generating') {
+    startCastGeneration(db, gameId, aiClient);
+    return;
+  }
   resumeStuckBeatIfNeeded(db, gameId, aiClient);
   resumePendingDaySummaryIfNeeded(db, gameId, aiClient);
 }
 
 export { getPendingBeat, letItPass, resolveBeat, retryBeatNarration } from './beats.js';
+export {
+  createGeneratingGame,
+  getSetupProgress,
+  retryCastGeneration,
+  startCastGeneration,
+} from './castGeneration.js';

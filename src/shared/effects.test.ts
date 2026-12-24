@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   EFFECT_JSON_SCHEMA,
   EFFECT_TYPES,
+  GENERATE_COLONIST_JSON_SCHEMA,
+  generateColonistResponse,
   MAX_EFFECTS_PER_RESPONSE,
   RESOLVE_PLAYER_ACTION_JSON_SCHEMA,
   effectSchema,
@@ -69,5 +71,30 @@ describe('effect JSON Schema parity', () => {
       MAX_EFFECTS_PER_RESPONSE,
     );
     expect(RESOLVE_PLAYER_ACTION_JSON_SCHEMA.properties.effects.items).toBe(EFFECT_JSON_SCHEMA);
+  });
+});
+
+describe('generate_colonist schema', () => {
+  it('is strict-mode friendly: every property required, no additional properties', () => {
+    const item = GENERATE_COLONIST_JSON_SCHEMA.properties.colonists.items;
+    expect(GENERATE_COLONIST_JSON_SCHEMA.additionalProperties).toBe(false);
+    expect(item.additionalProperties).toBe(false);
+    expect([...item.required].sort()).toEqual(Object.keys(item.properties).sort());
+  });
+
+  it('the zod schema rejects stat fields and wrong batch sizes', () => {
+    const colonist = (slot: number) => ({
+      slot,
+      nameCandidates: ['Ada'],
+      backstory: 'x',
+      bioFacts: ['a', 'b'],
+    });
+    const five = [1, 2, 3, 4, 5].map(colonist);
+    expect(generateColonistResponse.safeParse({ colonists: five }).success).toBe(true);
+    expect(generateColonistResponse.safeParse({ colonists: five.slice(1) }).success).toBe(false);
+    expect(
+      generateColonistResponse.safeParse({ colonists: [{ ...five[0], cash: 5 }, ...five.slice(1)] })
+        .success,
+    ).toBe(false);
   });
 });

@@ -269,9 +269,22 @@ export const beatOpenedPayload = z.object({
   source: z.enum(['ai', 'fallback']),
 });
 
+// Cast generation (docs/09 Contract 8). `cast_batch_generated` is bookkeeping; `cast_generated`
+// is the one player-facing line announcing the registered colonists.
+export const castBatchGeneratedPayload = z.object({
+  type: z.literal('cast_batch_generated'),
+  batch: z.number().int().min(1),
+  names: z.array(z.string()),
+});
+
+export const castGeneratedPayload = z.object({
+  type: z.literal('cast_generated'),
+  colonists: z.array(z.object({ id: z.number().int(), name: z.string(), job: z.string() })),
+});
+
 export const aiTaskFailedPayload = z.object({
   type: z.literal('ai_task_failed'),
-  task: z.enum(['narrate_beat', 'resolve_player_action', 'daily_summary']),
+  task: z.enum(['narrate_beat', 'resolve_player_action', 'daily_summary', 'generate_colonist']),
   beatId: z.number().int().nullable().optional(),
   message: z.string(),
 });
@@ -345,6 +358,8 @@ export const journalPayload = z.discriminatedUnion('type', [
   offscreenDaySimulatedPayload,
   beatCreatedPayload,
   beatOpenedPayload,
+  castBatchGeneratedPayload,
+  castGeneratedPayload,
   aiTaskFailedPayload,
   playerActedPayload,
   beatResolvedPayload,
@@ -384,6 +399,8 @@ export type RelationshipKindChangedPayload = z.infer<typeof relationshipKindChan
 export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
 export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
 export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;
+export type CastBatchGeneratedPayload = z.infer<typeof castBatchGeneratedPayload>;
+export type CastGeneratedPayload = z.infer<typeof castGeneratedPayload>;
 export type AiTaskFailedPayload = z.infer<typeof aiTaskFailedPayload>;
 export type PlayerActedPayload = z.infer<typeof playerActedPayload>;
 export type BeatResolvedPayload = z.infer<typeof beatResolvedPayload>;

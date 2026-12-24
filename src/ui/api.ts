@@ -5,12 +5,14 @@ import {
   listGamesResponse,
   newGameResponse,
   okResponse,
+  setupResponse,
   type AdvanceResponse,
   type BeatPollResponse,
   type GetGameResponse,
   type ListGamesResponse,
   type NewGameResponse,
   type OkResponse,
+  type SetupResponse,
 } from '../shared/api';
 
 // ui/ imports src/shared only — no game rules duplicated client-side (docs/11). Every response
@@ -112,4 +114,12 @@ export function saveManagementPlan(
   items: { itemKey: string; price: number; restockQuantity: number }[],
 ): Promise<OkResponse> {
   return putJson(`/api/games/${id}/management`, { items }, okResponse);
+}
+
+export function getSetup(id: number): Promise<SetupResponse> {
+  return getJson(`/api/games/${id}/setup`, setupResponse);
+}
+
+export function retrySetup(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/setup/retry`, {}, okResponse);
 }

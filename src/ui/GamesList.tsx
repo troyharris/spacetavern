@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { listGames } from './api';
-import type { ListGamesResponse } from '../shared/api';
+import type { GameStatusView, ListGamesResponse } from '../shared/api';
 
 export function GamesList({
   onSelect,
   onNewGame,
 }: {
-  onSelect: (id: number) => void;
+  onSelect: (id: number, status: GameStatusView) => void;
   onNewGame: () => void;
 }) {
   const [data, setData] = useState<ListGamesResponse | null>(null);
@@ -35,19 +35,24 @@ export function GamesList({
               <li key={g.id}>
                 <button
                   className={`games-list-item${g.status === 'finished' ? ' games-list-item--finished' : ''}`}
-                  onClick={() => onSelect(g.id)}
+                  onClick={() => onSelect(g.id, g.status)}
                 >
                   <span>
                     {g.name}
                     {g.status === 'finished' && <span className="finished-badge"> [FINISHED]</span>}
+                    {g.status === 'generating' && (
+                      <span className="generating-badge"> [GENERATING]</span>
+                    )}
                   </span>
                   <span className="games-list-item-meta">
                     {g.playerName} · Day {g.day}
                     {g.status === 'finished'
                       ? ' · license revoked · read-only'
-                      : g.phase === 'closed'
-                        ? ' · between days'
-                        : ''}
+                      : g.status === 'generating'
+                        ? ' · registering colonists'
+                        : g.phase === 'closed'
+                          ? ' · between days'
+                          : ''}
                   </span>
                 </button>
               </li>
