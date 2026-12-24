@@ -10,7 +10,9 @@ import {
   deliberateFailurePolicy,
   generousPolicy,
   initialState,
+  ROLLED_TUNING,
   pricingPolicy,
+  rolledCast,
   runGame,
   scaledPrice,
 } from './economyHarness.js';
@@ -153,5 +155,35 @@ describe('economy harness — invariants', () => {
       runGame({ seed: 11, policy: generousPolicy, days: 84, shoves: ADVERSE_SHOVES }),
     ).not.toThrow();
     expect(BASELINE_TUNING.menu).toHaveLength(3);
+  });
+});
+
+describe('economy harness — rolled casts', () => {
+  it('rolls 25 colonists named C01..C25 as a pure function of the seed', () => {
+    const cast = rolledCast(5);
+    expect(cast).toHaveLength(25);
+    expect(cast.map((c) => c.name)).toEqual(
+      Array.from({ length: 25 }, (_, i) => `C${String(i + 1).padStart(2, '0')}`),
+    );
+    expect(rolledCast(5)).toEqual(cast);
+    expect(rolledCast(6).map((c) => c.job)).not.toEqual(cast.map((c) => c.job));
+  });
+
+  it('builds each seed its own cast in the initial state', () => {
+    expect(initialState(ROLLED_TUNING, 5).colonists).toHaveLength(25);
+    expect(initialState(ROLLED_TUNING, 5).colonists.map((c) => c.job)).toEqual(
+      rolledCast(5).map((c) => c.job),
+    );
+    expect(initialState(ROLLED_TUNING, 6).colonists.map((c) => c.job)).not.toEqual(
+      initialState(ROLLED_TUNING, 5).colonists.map((c) => c.job),
+    );
+  });
+
+  it('holds every tick/day invariant over a 30-day game and is same-seed deterministic', () => {
+    const run = () =>
+      runGame({ seed: 11, policy: competentPolicy, days: 30, tuning: ROLLED_TUNING });
+    const report = run();
+    expect(report.outcome).toBe('survived');
+    expect(run()).toEqual(report);
   });
 });

@@ -186,6 +186,23 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   competent seeds (tested and rejected), or raising the cast's sociability. The gate is therefore:
   orders strictly descending with ≥15% at each step; arrivals strictly descending at each step with
   ≥15% from 1.0× to 1.5× (measured 17.3%). The 0.75×→1.0× arrival step is measured at 4.1%.
+- 2026-12-24 — **Phase 3 Step 5: economy re-tune for rolled 25-colonist casts** (evidence: the
+  `rolled25` block of `src/headless/reports/economy-balance.json`). The five Phase 2 gates now run
+  for two cast sources: the starter cast (numbers unchanged) and one rolled 25-colonist cast per
+  seed (`rolledCast`, names `C01..C25`, 12 seats). Three things differ for rolled casts. (1) The
+  price-response gate counts arrival **attempts** (admitted plus turned away), because 12 seats
+  truncate admissions; thresholds are unchanged and measured at 10.3% (0.75×→1.0×, strictly
+  descending only) and 24.8% (1.0×→1.5×, ≥ 15% required). (2) With `DAILY_UPKEEP` 18 the full room
+  out-earned even 2.5× pricing and only 3/100 deliberate-failure seeds went bankrupt by Day 24.
+  Upkeep is the only lever moved: **`GENERATED_CAST_DAILY_UPKEEP = 30`** (`src/content/tuning.ts`)
+  for games started from a generated cast. Sweep (upkeep: failure days earliest/median/latest;
+  generous survivors /250): 30: 15/18/21, 250; 40: 12/14/16, 250; 50: 10/12/13, 250; 60: 9/10/12,
+  248; 70: 8/9/11, 0. 30 is the smallest value that restores the gate and matches the starter
+  cast's median (18); competent play stays far from the edge (5th-percentile closing cash 487, no
+  bankruptcies), generous 250/250. (3) The adverse-shove pair never pushes rolled casts below zero.
+  No assertion, seed set, or gate threshold changed. The starter cast and every legacy game keep
+  upkeep 18 (persisted per game); the generation path (Step 6) persists 30 for new generated
+  games. Starting cash, prices, costs, stock, seat count, and wage/cash ranges are unchanged.
 
 ## Unresolved
 

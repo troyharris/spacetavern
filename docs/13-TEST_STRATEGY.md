@@ -31,7 +31,11 @@ A scripted player (random-ish policy + scripted free-text choices from a fixture
   and "closing cash" is pooled over every (seed, day) close. The committed evidence is
   `src/headless/reports/economy-balance.json`; re-bless deliberately with
   `UPDATE_GOLDEN=1 npx vitest run src/headless` and review the diff. A deliberately broken tuning
-  fixture proves every gate can fail. The
+  fixture proves every gate can fail. Since Phase 3 Step 5 (2026-12-24) every gate runs for two cast
+  sources — the 5-colonist starter cast and one rolled 25-colonist cast per seed
+  (`rolledCast`, `ROLLED_TUNING`) — and the report has a block per source; for rolled casts the
+  price-response gate counts arrival attempts (admitted plus turned away) because 12 seats truncate
+  admissions. Thresholds are identical for both sources. The
   initial Phase 2 acceptance gates are:
   - **Price response:** identical states at 0.75×, 1.0×, and 1.5× reference prices produce strictly
     descending aggregate arrivals and orders over the fixed sample. Orders differ by at least 15%

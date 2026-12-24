@@ -8,11 +8,14 @@ import {
   STARTING_TAVERN_CASH,
   STARTING_TAVERN_REPUTATION,
   DAILY_UPKEEP,
+  GENERATED_CAST_DAILY_UPKEEP,
 } from '../content/tuning.js';
 import type { MenuItemTuning } from '../content/tuning.js';
+import { CAST_ROSTER } from '../content/cast-roster.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
 import type { ColonistSeed } from '../content/starter-cast.js';
 import { TICKS_PER_EVENING } from '../shared/constants.js';
+import { rollCastArchetypes } from '../sim/cast.js';
 import { applyEconomyShove } from '../sim/economy.js';
 import { runEndOfDay } from '../sim/endOfDay.js';
 import { openManagedDay, replaceManagementPlan } from '../sim/management.js';
@@ -40,6 +43,11 @@ export interface EconomyTuning {
   upkeep: number;
   menu: readonly MenuItemTuning[];
   cast: readonly ColonistSeed[];
+  /**
+   * Per-seed cast, used instead of `cast` when present. Rolled casts are a pure function of the
+   * game seed (Phase 3 Contract 1), so a gate over rolled casts sees one cast per seed.
+   */
+  castFor?: (seed: number) => readonly ColonistSeed[];
 }
 
 export const BASELINE_TUNING: EconomyTuning = {
@@ -48,6 +56,35 @@ export const BASELINE_TUNING: EconomyTuning = {
   upkeep: DAILY_UPKEEP,
   menu: MENU_ITEMS,
   cast: STARTER_CAST,
+};
+
+/**
+ * The cast a new generated game starts from, minus the AI: archetypes from `rollCastArchetypes`
+ * with placeholder names C01..C25 (the AI only adds names, backstories, and bio facts, none of
+ * which the economy reads). Uses its own Rng, so the game's streams are untouched.
+ */
+export function rolledCast(seed: number): ColonistSeed[] {
+  return rollCastArchetypes(createRng(seed), CAST_ROSTER).map((a) => ({
+    id: a.id,
+    name: `C${String(a.id).padStart(2, '0')}`,
+    age: a.age,
+    pronouns: a.pronouns,
+    sociability: a.sociability,
+    job: a.job,
+    wageRate: a.wageRate,
+    traits: a.traits as ColonistSeed['traits'],
+    mood: a.mood,
+    cash: a.cash,
+    backstory: a.archetypeHint,
+    bioFacts: [],
+  }));
+}
+
+/** New-game tuning for the generated path: baseline economy, one rolled 25-colonist cast per seed. */
+export const ROLLED_TUNING: EconomyTuning = {
+  ...BASELINE_TUNING,
+  upkeep: GENERATED_CAST_DAILY_UPKEEP,
+  castFor: rolledCast,
 };
 
 export class HarnessInputError extends Error {
@@ -65,12 +102,13 @@ export class InvariantViolation extends Error {
 }
 
 /** Mirrors createNewGame: day 1, evening already open, starting stock on the shelf. */
-export function initialState(tuning: EconomyTuning = BASELINE_TUNING): SimState {
+export function initialState(tuning: EconomyTuning = BASELINE_TUNING, seed = 1): SimState {
+  const cast = tuning.castFor ? tuning.castFor(seed) : tuning.cast;
   return {
     day: 1,
     tick: 0,
     phase: 'evening',
-    colonists: tuning.cast.map((seed) => ({
+    colonists: cast.map((seed) => ({
       id: seed.id,
       name: seed.name,
       age: seed.age,
@@ -247,6 +285,8 @@ export interface DayRecord {
   restockSpend: number;
   stockOuts: number;
   arrivals: number;
+  /** Would-be arrivals refused for lack of a seat (Contract 2). */
+  turnedAway: number;
   paydayTotal: number;
   wageIndex: number;
   supplyCostIndex: number;
@@ -325,7 +365,7 @@ export function runGame(options: RunOptions): GameReport {
   const { seed, policy, days } = options;
   const shoves = options.shoves ?? [];
   const rng = createRng(seed);
-  let state = initialState(options.tuning);
+  let state = initialState(options.tuning, seed);
   const records: DayRecord[] = [];
   const warningDays: number[] = [];
   const insolvencies: InsolvencyInterval[] = [];
@@ -353,12 +393,14 @@ export function runGame(options: RunOptions): GameReport {
 
     let stockOuts = 0;
     let arrivals = 0;
+    let turnedAway = 0;
     for (let t = 0; t < TICKS_PER_EVENING; t++) {
       const result = runTick(state, { type: 'advance' }, rng);
       checkTickInvariants(state, result.state, `${ctx} tick ${t + 1}`);
       for (const entry of result.entries) {
         if (entry.type === 'stock_out') stockOuts++;
         if (entry.type === 'colonist_arrived') arrivals++;
+        if (entry.type === 'colonist_turned_away') turnedAway++;
       }
       state = result.state;
     }
@@ -402,6 +444,7 @@ export function runGame(options: RunOptions): GameReport {
       restockSpend: ledger.restockSpend,
       stockOuts,
       arrivals,
+      turnedAway,
       paydayTotal: ledger.paydayTotal,
       wageIndex: ledger.wageIndex,
       supplyCostIndex: ledger.supplyCostIndex,
@@ -451,7 +494,10 @@ function recordSolvency(
 
 export interface BandTotals {
   multiplier: number;
+  /** Admitted arrivals. */
   arrivals: number;
+  /** Arrival attempts: admitted plus turned away. Capacity truncates `arrivals`, never this. */
+  attempts: number;
   orders: number;
 }
 
@@ -466,9 +512,10 @@ export function priceResponseSample(
 ): BandTotals[] {
   return multipliers.map((multiplier) => {
     let arrivals = 0;
+    let attempts = 0;
     let orders = 0;
     for (const seed of seeds) {
-      const base = initialState(tuning);
+      const base = initialState(tuning, seed);
       let state: SimState = {
         ...base,
         menu: base.menu.map((item) => ({
@@ -481,12 +528,16 @@ export function priceResponseSample(
       for (let t = 0; t < TICKS_PER_EVENING; t++) {
         const result = runTick(state, { type: 'advance' }, rng);
         for (const entry of result.entries) {
-          if (entry.type === 'colonist_arrived') arrivals++;
+          if (entry.type === 'colonist_arrived') {
+            arrivals++;
+            attempts++;
+          }
+          if (entry.type === 'colonist_turned_away') attempts++;
           if (entry.type === 'drink_ordered') orders++;
         }
         state = result.state;
       }
     }
-    return { multiplier, arrivals, orders };
+    return { multiplier, arrivals, attempts, orders };
   });
 }

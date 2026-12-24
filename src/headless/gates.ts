@@ -62,7 +62,8 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 /**
  * Price response: orders must fall strictly, by at least 15% of the cheaper band, at each step.
- * Arrivals must fall strictly at each step and by at least 15% from 1.0x to 1.5x. The 0.75x->1.0x
+ * Arrivals (counted as attempts: admitted plus turned away, so the 12-seat cap never masks
+ * demand) must fall strictly at each step and by at least 15% from 1.0x to 1.5x. The 0.75x->1.0x
  * arrival step is only required to be strictly descending: arrivals are capped by room capacity
  * (five colonists, an eight-tick evening, stays of 1-4 ticks), and the reference band already
  * realizes most of that cap. The `capacity` reference band (0.25x) records the evidence.
@@ -90,31 +91,34 @@ export function evaluatePriceResponse(
         `orders ${label} drop ${pct(dropFromCheaper(from.orders, to.orders))} < ${pct(min)}`,
       );
     }
-    if (!(to.arrivals < from.arrivals)) {
+    if (!(to.attempts < from.attempts)) {
       failures.push(
-        `arrivals ${label} not strictly descending: ${from.arrivals} -> ${to.arrivals}`,
+        `arrivals ${label} not strictly descending: ${from.attempts} -> ${to.attempts}`,
       );
     }
   }
-  if (dropFromCheaper(ref.arrivals, dear.arrivals) < min) {
+  if (dropFromCheaper(ref.attempts, dear.attempts) < min) {
     failures.push(
-      `arrivals 1.0x->1.5x drop ${pct(dropFromCheaper(ref.arrivals, dear.arrivals))} < ${pct(min)}`,
+      `arrivals 1.0x->1.5x drop ${pct(dropFromCheaper(ref.attempts, dear.attempts))} < ${pct(min)}`,
     );
   }
 
   return finish('price-response', failures, {
     seeds: seeds.length,
-    arrivals075: cheap.arrivals,
-    arrivals100: ref.arrivals,
-    arrivals150: dear.arrivals,
+    arrivals075: cheap.attempts,
+    arrivals100: ref.attempts,
+    arrivals150: dear.attempts,
+    admitted075: cheap.arrivals,
+    admitted100: ref.arrivals,
+    admitted150: dear.arrivals,
     orders075: cheap.orders,
     orders100: ref.orders,
     orders150: dear.orders,
-    arrivalDrop075to100: round3(dropFromCheaper(cheap.arrivals, ref.arrivals)),
-    arrivalDrop100to150: round3(dropFromCheaper(ref.arrivals, dear.arrivals)),
+    arrivalDrop075to100: round3(dropFromCheaper(cheap.attempts, ref.attempts)),
+    arrivalDrop100to150: round3(dropFromCheaper(ref.attempts, dear.attempts)),
     orderDrop075to100: round3(dropFromCheaper(cheap.orders, ref.orders)),
     orderDrop100to150: round3(dropFromCheaper(ref.orders, dear.orders)),
-    arrivalsCapacityBand025: capacity.arrivals,
+    arrivalsCapacityBand025: capacity.attempts,
   });
 }
 

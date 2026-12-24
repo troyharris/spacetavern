@@ -9,6 +9,13 @@ export const CURRENCY_NAME = 'scrip'; // resolved docs/OPEN_QUESTIONS 2026-07-19
 export const STARTING_TAVERN_CASH = 200; // scrip
 export const STARTING_TAVERN_REPUTATION = 0;
 export const DAILY_UPKEEP = 18; // scrip, charged at each close (docs/06)
+/**
+ * Daily upkeep for games started from a generated 25-colonist cast (Phase 3 Step 5, docs/06).
+ * A 12-seat room full of paid colonists out-earns 18 scrip so heavily that the deliberate-failure
+ * gate stops failing; 30 restores it (bankruptcy Days 15-21) with competent play still safe. The
+ * starter cast and legacy games keep `DAILY_UPKEEP`; the generation path (Step 6) persists this.
+ */
+export const GENERATED_CAST_DAILY_UPKEEP = 30;
 
 export interface MenuItemTuning {
   key: string;

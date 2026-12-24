@@ -1,5 +1,5 @@
 {
-  "reportVersion": 1,
+  "reportVersion": 2,
   "seeds": {
     "survival": "1..250",
     "failure": "1..100"
@@ -19,74 +19,160 @@
     "generousDays": 56,
     "generousMinSurvivors": 245
   },
-  "gates": [
-    {
-      "gate": "price-response",
-      "passed": true,
-      "summary": {
-        "seeds": 250,
-        "arrivals075": 2659,
-        "arrivals100": 2549,
-        "arrivals150": 2109,
-        "orders075": 2782,
-        "orders100": 2226,
-        "orders150": 1001,
-        "arrivalDrop075to100": 0.041,
-        "arrivalDrop100to150": 0.173,
-        "orderDrop075to100": 0.2,
-        "orderDrop100to150": 0.55,
-        "arrivalsCapacityBand025": 2796
-      }
+  "castSources": {
+    "starter": {
+      "colonistsPerGame": 5,
+      "upkeep": 18,
+      "gates": [
+        {
+          "gate": "price-response",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "arrivals075": 2659,
+            "arrivals100": 2549,
+            "arrivals150": 2109,
+            "admitted075": 2659,
+            "admitted100": 2549,
+            "admitted150": 2109,
+            "orders075": 2782,
+            "orders100": 2226,
+            "orders150": 1001,
+            "arrivalDrop075to100": 0.041,
+            "arrivalDrop100to150": 0.173,
+            "orderDrop075to100": 0.2,
+            "orderDrop100to150": 0.55,
+            "arrivalsCapacityBand025": 2796
+          }
+        },
+        {
+          "gate": "deliberate-failure",
+          "passed": true,
+          "summary": {
+            "seeds": 100,
+            "bankrupt": 100,
+            "earliestFinishDay": 16,
+            "medianFinishDay": 18,
+            "latestFinishDay": 23
+          }
+        },
+        {
+          "gate": "competent-survival",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "closingCashP5": 199,
+            "closingCashP50": 553,
+            "closingCashP95": 976,
+            "day84CashP5": 876,
+            "minStock": 0
+          }
+        },
+        {
+          "gate": "adverse-shove-survival",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "nonNegativeAtEnd": 250,
+            "temporaryInsolvencies": 0,
+            "latestInsolvencyClearDay": 0,
+            "insolvencyClearDeadline": 78,
+            "closingCashP5": 198,
+            "closingCashP50": 493,
+            "minStock": 0
+          }
+        },
+        {
+          "gate": "generous-viability",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "closingCashP5": 163,
+            "closingCashP50": 228,
+            "closingCashP95": 316
+          }
+        }
+      ]
     },
-    {
-      "gate": "deliberate-failure",
-      "passed": true,
-      "summary": {
-        "seeds": 100,
-        "bankrupt": 100,
-        "earliestFinishDay": 16,
-        "medianFinishDay": 18,
-        "latestFinishDay": 23
-      }
-    },
-    {
-      "gate": "competent-survival",
-      "passed": true,
-      "summary": {
-        "seeds": 250,
-        "survivors": 250,
-        "closingCashP5": 199,
-        "closingCashP50": 553,
-        "closingCashP95": 976,
-        "day84CashP5": 876,
-        "minStock": 0
-      }
-    },
-    {
-      "gate": "adverse-shove-survival",
-      "passed": true,
-      "summary": {
-        "seeds": 250,
-        "survivors": 250,
-        "nonNegativeAtEnd": 250,
-        "temporaryInsolvencies": 0,
-        "latestInsolvencyClearDay": 0,
-        "insolvencyClearDeadline": 78,
-        "closingCashP5": 198,
-        "closingCashP50": 493,
-        "minStock": 0
-      }
-    },
-    {
-      "gate": "generous-viability",
-      "passed": true,
-      "summary": {
-        "seeds": 250,
-        "survivors": 250,
-        "closingCashP5": 163,
-        "closingCashP50": 228,
-        "closingCashP95": 316
-      }
+    "rolled25": {
+      "colonistsPerGame": 25,
+      "upkeep": 30,
+      "gates": [
+        {
+          "gate": "price-response",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "arrivals075": 16188,
+            "arrivals100": 14514,
+            "arrivals150": 10917,
+            "admitted075": 10600,
+            "admitted100": 10432,
+            "admitted150": 9466,
+            "orders075": 11346,
+            "orders100": 9170,
+            "orders150": 4507,
+            "arrivalDrop075to100": 0.103,
+            "arrivalDrop100to150": 0.248,
+            "orderDrop075to100": 0.192,
+            "orderDrop100to150": 0.509,
+            "arrivalsCapacityBand025": 18075
+          }
+        },
+        {
+          "gate": "deliberate-failure",
+          "passed": true,
+          "summary": {
+            "seeds": 100,
+            "bankrupt": 100,
+            "earliestFinishDay": 15,
+            "medianFinishDay": 18,
+            "latestFinishDay": 21
+          }
+        },
+        {
+          "gate": "competent-survival",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "closingCashP5": 487,
+            "closingCashP50": 3099,
+            "closingCashP95": 5434,
+            "day84CashP5": 5269,
+            "minStock": 0
+          }
+        },
+        {
+          "gate": "adverse-shove-survival",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "nonNegativeAtEnd": 250,
+            "temporaryInsolvencies": 0,
+            "latestInsolvencyClearDay": 0,
+            "insolvencyClearDeadline": 78,
+            "closingCashP5": 487,
+            "closingCashP50": 2925,
+            "minStock": 0
+          }
+        },
+        {
+          "gate": "generous-viability",
+          "passed": true,
+          "summary": {
+            "seeds": 250,
+            "survivors": 250,
+            "closingCashP5": 408,
+            "closingCashP50": 1156,
+            "closingCashP95": 1854
+          }
+        }
+      ]
     }
-  ]
+  }
 }
