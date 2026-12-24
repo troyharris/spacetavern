@@ -485,3 +485,30 @@ describe('applyEffects — general', () => {
     expect(result.entries).toEqual([]);
   });
 });
+
+describe('applyEffects — relationship kinds (docs/05)', () => {
+  it('recomputes kinds after the batch and journals each change after the effect entries', () => {
+    const result = applyEffects(baseState({ relationships: [] }), [
+      { type: 'relationship_delta', source: 1, target: 0, dimension: 'affinity', amount: 20 },
+      { type: 'relationship_delta', source: 1, target: 0, dimension: 'affinity', amount: 20 },
+    ]);
+    expect(result.state.relationships[0]).toMatchObject({ affinity: 40, kind: 'friends' });
+    expect(result.entries.map((e) => e.type)).toEqual([
+      'effect_applied',
+      'effect_applied',
+      'relationship_kind_changed',
+    ]);
+    expect(result.entries.at(-1)).toEqual({
+      type: 'relationship_kind_changed',
+      source: 1,
+      target: 0,
+      from: 'neutral',
+      to: 'friends',
+    });
+  });
+
+  it('emits nothing when no kind changes', () => {
+    const result = applyEffects(baseState(), [{ type: 'mood_delta', colonistId: 1, amount: 3 }]);
+    expect(result.entries.some((e) => e.type === 'relationship_kind_changed')).toBe(false);
+  });
+});

@@ -205,3 +205,6 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
   first beat, save RNG positions, set `status = 'active'`) is one idempotent transaction. Tavern,
   menu, and economy rows are inserted at finalize, not at game creation. The synchronous
   `STARTER_CAST` path remains the test, dev, and golden path and is not reachable from HTTP.
+- 2026-12-08 — Phase 3 Step 2 implemented the bounded memory query (`memoryCandidatesByColonist`):
+  `importance = 5 OR day > currentDay − 240`, ordered importance desc, day desc, id desc,
+  `LIMIT 50` per colonist. No schema change; decay math stays in `sim/memory.ts`.

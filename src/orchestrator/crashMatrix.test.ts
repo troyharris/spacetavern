@@ -253,6 +253,9 @@ describe('crash matrix: a healthy seven-day run (plans, restocks, payday, shove 
     expect(count(ref.journal, 'restock_arrived')).toBe(6);
     expect(count(ref.journal, 'economy_indices_updated')).toBeGreaterThan(0);
     expect(count(ref.journal, 'drink_ordered')).toBeGreaterThan(0);
+    // Off-screen step (Phase 3 contract 3): one bookkeeping entry per close, stream persisted.
+    expect(count(ref.journal, 'offscreen_day_simulated')).toBe(7);
+    expect(ref.snapshot?.rngPositions['offscreen']).toBeGreaterThanOrEqual(7 * 5);
   });
 
   const faults: Fault[] = [

@@ -168,7 +168,7 @@ function playEvening(seed: number, ticks = EVENING_TICKS): SimJournalEntry[] {
     state = result.state;
     entries.push(...result.entries);
   }
-  const endOfDay = runEndOfDay(state);
+  const endOfDay = runEndOfDay(state, rng);
   entries.push(...endOfDay.entries);
   return entries;
 }
@@ -190,6 +190,20 @@ describe('runTick — golden evening', () => {
 
     const golden = JSON.parse(readFileSync(goldenPath, 'utf-8'));
     expect(entries).toEqual(golden);
+  });
+
+  it('logs each tick for exactly the colonists present after it, without extra RNG draws', () => {
+    const rng = createRng(GOLDEN_SEED);
+    let state = freshState();
+    const expected = new Map<number, number[]>();
+    for (let i = 0; i < 6; i++) {
+      state = runTick(state, { type: 'advance' }, rng).state;
+      for (const c of state.colonists) {
+        if (c.present) expected.set(c.id, [...(expected.get(c.id) ?? []), state.tick]);
+      }
+    }
+    for (const c of state.colonists) expect(c.presentTicksToday).toEqual(expected.get(c.id) ?? []);
+    expect(Object.keys(rng.positions()).sort()).toEqual(['arrivals', 'mood', 'purchases']);
   });
 
   it('produces at least one arrival on tick 1 (the roadmap walking-skeleton thread)', () => {

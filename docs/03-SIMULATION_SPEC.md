@@ -106,5 +106,12 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 moodShifts, relationshipShifts }`. Mood drift runs after the existing end-of-day relax. All
     constants live in `sim/tuning.ts`. Starter-cast goldens move in the step that adds this; the diff
     is reviewed, not blessed blindly.
+    _Implemented 2026-12-13 (Phase 3 Step 3), `src/sim/offscreen.ts`._ `moodShifts` lists only
+    colonists whose mood changed; `relationshipShifts` has one entry per directed-edge change in
+    order co-presence, co-work, decay (an edge can appear under two reasons, each with its running
+    from/to). The entries are journaled after `day_ledger_closed` and before the solvency
+    entries; `relationship_kind_changed` entries follow the off-screen entry. Because drift stops at
+    +30 and decay acts only inside ±15, off-screen drift alone never creates or ends a
+    `friends`/`rivals` kind; transitions come from AI effects, and drift only recomputes them.
   - **Health/status:** Phase 3 adds `colonists.status` (`active` only) and no health flags or
     injuries; the "flags advancing" clause above stays Future.

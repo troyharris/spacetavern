@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runEndOfDay } from './endOfDay.js';
+import { createRng } from './rng.js';
 import type { SimState } from './types.js';
 
 function stateWith(overrides: Partial<SimState>): SimState {
@@ -73,7 +74,7 @@ function stateWith(overrides: Partial<SimState>): SimState {
 
 describe('runEndOfDay', () => {
   it('sends every present colonist home and resets intoxication', () => {
-    const result = runEndOfDay(stateWith({}));
+    const result = runEndOfDay(stateWith({}), createRng(1));
 
     const okafor = result.state.colonists.find((c) => c.id === 1);
     expect(okafor?.present).toBe(false);
@@ -94,7 +95,8 @@ describe('runEndOfDay', () => {
   });
 
   it('relaxes mood toward zero without crossing it', () => {
-    const result = runEndOfDay(stateWith({}));
+    // r = 0.5 makes the off-screen mood swing exactly 0, isolating the relax.
+    const result = runEndOfDay(stateWith({}), { next: () => 0.5, positions: () => ({}) });
     const okafor = result.state.colonists.find((c) => c.id === 1);
     const dmitri = result.state.colonists.find((c) => c.id === 2);
     expect(okafor?.mood).toBe(30); // 40 * 0.75
@@ -102,7 +104,7 @@ describe('runEndOfDay', () => {
   });
 
   it('rolls the day counter and resets every daily tavern tally', () => {
-    const result = runEndOfDay(stateWith({}));
+    const result = runEndOfDay(stateWith({}), createRng(1));
     expect(result.state.day).toBe(2);
     expect(result.state.tick).toBe(0);
     expect(result.state.phase).toBe('closed');
@@ -117,7 +119,7 @@ describe('runEndOfDay', () => {
   });
 
   it('returns and journals a complete immutable ledger closure', () => {
-    const result = runEndOfDay(stateWith({}));
+    const result = runEndOfDay(stateWith({}), createRng(1));
     const ledger = {
       day: 1,
       openingCash: 200,
@@ -152,6 +154,7 @@ describe('runEndOfDay', () => {
           upkeep: 18,
         },
       }),
+      createRng(1),
     );
 
     expect(result.ledger.closingCash).toBe(212);
@@ -170,7 +173,7 @@ describe('runEndOfDay', () => {
   it('does not mutate the input state', () => {
     const state = stateWith({});
     const snapshot = JSON.parse(JSON.stringify(state));
-    runEndOfDay(state);
+    runEndOfDay(state, createRng(1));
     expect(state).toEqual(snapshot);
   });
 
@@ -254,7 +257,7 @@ describe('runEndOfDay', () => {
     ];
 
     it.each(cases)('$name', ({ tavern, expected }) => {
-      const result = runEndOfDay(stateWith({ tavern: { ...base, ...tavern } }));
+      const result = runEndOfDay(stateWith({ tavern: { ...base, ...tavern } }), createRng(1));
       expect(result.ledger).toMatchObject(expected);
       const l = result.ledger;
       expect(l.closingCash).toBe(
@@ -277,10 +280,13 @@ describe('runEndOfDay', () => {
 describe('insolvency timeline (docs/06)', () => {
   function closeWith(cash: number, since: number | null, day = 1) {
     const base = stateWith({ day });
-    return runEndOfDay({
-      ...base,
-      tavern: { ...base.tavern, cash, upkeep: 0, insolvencySinceDay: since },
-    });
+    return runEndOfDay(
+      {
+        ...base,
+        tavern: { ...base.tavern, cash, upkeep: 0, insolvencySinceDay: since },
+      },
+      createRng(1),
+    );
   }
 
   it('treats exactly zero closing cash as solvent', () => {
@@ -346,7 +352,10 @@ describe('insolvency timeline (docs/06)', () => {
 
   it('evaluates solvency after upkeep', () => {
     const base = stateWith({});
-    const result = runEndOfDay({ ...base, tavern: { ...base.tavern, cash: 10, upkeep: 18 } });
+    const result = runEndOfDay(
+      { ...base, tavern: { ...base.tavern, cash: 10, upkeep: 18 } },
+      createRng(1),
+    );
     expect(result.ledger.closingCash).toBe(-8);
     expect(result.state.tavern.insolvencySinceDay).toBe(1);
   });
@@ -355,7 +364,7 @@ describe('insolvency timeline (docs/06)', () => {
     const base = stateWith({});
     const input = { ...base, tavern: { ...base.tavern, cash: -5 } };
     const before = JSON.stringify(input);
-    runEndOfDay(input);
+    runEndOfDay(input, createRng(1));
     expect(JSON.stringify(input)).toBe(before);
   });
 });

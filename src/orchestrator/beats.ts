@@ -1,13 +1,14 @@
 import type { AiClient } from '../ai/client.js';
 import { BEAT_SEEDS } from '../content/beat-seeds.js';
 import { PLAYER_INPUT_MAX_CHARS } from '../content/tuning.js';
-import { buildBeatBrief, type BeatBrief } from '../narrator/brief.js';
+import { buildBeatBrief, type BeatBrief, type HotMemory } from '../narrator/brief.js';
 import { castParticipant, pickSeed } from '../narrator/casting.js';
 import { narrateBeat, resolvePlayerAction } from '../narrator/tasks.js';
 import { isBeatWorkInFlight, trackBeatWork } from './inFlight.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import type Database from 'better-sqlite3';
 import { applyEffects } from '../sim/effects.js';
+import { rankHotMemories } from '../sim/memory.js';
 import type { Rng } from '../sim/rng.js';
 import type { SimJournalEntry, SimState } from '../sim/types.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
@@ -21,7 +22,7 @@ import {
   saveSnapshot,
   type GameSnapshot,
 } from '../store/gameRepo.js';
-import { insertMemory, topMemoriesByColonist } from '../store/memoryRepo.js';
+import { insertMemory, memoryCandidatesByColonist } from '../store/memoryRepo.js';
 import { appendAttemptLogs, appendValidationAudit } from './aiLogging.js';
 
 // The beat lifecycle (docs/02/07/09, docs/11 tick protocol): scheduler stub -> casting -> async
@@ -112,6 +113,29 @@ function persistAppliedEffects(
   );
 }
 
+/**
+ * Hot-tier memories per colonist (docs/05): the store returns a bounded candidate set, the sim
+ * ranks it by decayed importance, and fully decayed memories drop out. `importance` is the
+ * effective (decayed) value, which is what prompts show.
+ */
+export function loadHotMemories(
+  db: Database.Database,
+  gameId: number,
+  colonistIds: number[],
+  currentDay: number,
+): Record<number, HotMemory[]> {
+  const candidates = memoryCandidatesByColonist(db, gameId, colonistIds, currentDay);
+  const result: Record<number, HotMemory[]> = {};
+  for (const id of colonistIds) {
+    result[id] = rankHotMemories(candidates[id] ?? [], currentDay).map((m) => ({
+      text: m.text,
+      importance: m.effectiveImportance,
+      day: m.day,
+    }));
+  }
+  return result;
+}
+
 export type PreparedBeatFiring =
   | { kind: 'none' }
   | { kind: 'reschedule'; beatId: number; nextTick: number }
@@ -146,7 +170,7 @@ export function prepareBeatFiring(
     return { kind: 'reschedule', beatId: scheduled.id, nextTick: state.tick + 1 };
   }
 
-  const memoriesByColonist = topMemoriesByColonist(db, gameId, [participant.id]);
+  const memoriesByColonist = loadHotMemories(db, gameId, [participant.id], state.day);
   const brief = buildBeatBrief({
     beatId: scheduled.id,
     seed,

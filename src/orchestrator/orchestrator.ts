@@ -9,7 +9,7 @@ import {
   STARTING_TAVERN_REPUTATION,
   TICKS_PER_EVENING,
 } from '../content/tuning.js';
-import { renderJournalLine } from '../content/templates.js';
+import { buildDaySlice } from '../narrator/daySlice.js';
 import { dailySummary } from '../narrator/tasks.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { createRng } from '../sim/rng.js';
@@ -230,13 +230,15 @@ export function advance(
   };
 }
 
-function renderDaySlice(db: Database.Database, gameId: number, day: number, seed: number): string {
-  return listJournalForDay(db, gameId, day)
-    .map((row) =>
-      renderJournalLine(journalPayload.parse(row.payload), { seed, day: row.day, tick: row.tick }),
-    )
-    .filter((text) => text.length > 0) // internal audit-trail entries render as '' (docs/09 unresolved)
-    .join('\n');
+function loadDaySlice(db: Database.Database, gameId: number, day: number, seed: number): string {
+  return buildDaySlice(
+    listJournalForDay(db, gameId, day).map((row) => ({
+      day: row.day,
+      tick: row.tick,
+      payload: journalPayload.parse(row.payload),
+    })),
+    seed,
+  );
 }
 
 /**
@@ -381,7 +383,7 @@ export async function closeDay(
 
   const simState = snapshotToSimState(snapshot);
   const rng = createRng(snapshot.seed, snapshot.rngPositions);
-  const endOfDayResult = runEndOfDay(simState);
+  const endOfDayResult = runEndOfDay(simState, rng);
   const validatedPayloads: JournalPayload[] = endOfDayResult.entries.map((entry) =>
     journalPayload.parse(entry),
   );
@@ -420,7 +422,7 @@ export async function closeDay(
       tick: snapshot.tick,
       // Build this only after the deterministic close rows exist, so the durable retry request
       // contains the exact ledger facts that were committed alongside it.
-      request: { daySlice: renderDaySlice(db, gameId, snapshot.day, snapshot.seed) },
+      request: { daySlice: loadDaySlice(db, gameId, snapshot.day, snapshot.seed) },
     });
   });
   commit1();

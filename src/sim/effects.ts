@@ -4,6 +4,7 @@
 // no runtime cycle).
 import type { SimJournalEntry, SimMenuItem, SimRelationship, SimState } from './types.js';
 import { effectiveUnitCost } from './tick.js';
+import { recomputeKinds } from './relationships.js';
 import {
   AFFINITY_MAX,
   AFFINITY_MIN,
@@ -232,8 +233,12 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
     entries.push({ type: 'effect_applied', effect, effectsVersion: EFFECTS_VERSION });
   }
 
+  // Kinds are sim-derived (docs/05): recompute once after the whole batch, journaling changes.
+  const kinds = recomputeKinds(relationships);
+  entries.push(...kinds.entries);
+
   return {
-    state: { ...state, colonists, relationships, tavern, menu },
+    state: { ...state, colonists, relationships: kinds.relationships, tavern, menu },
     entries,
   };
 }

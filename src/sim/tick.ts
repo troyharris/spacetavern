@@ -290,6 +290,11 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
     }
   }
 
+  // 5. Presence log for the off-screen step (docs/03): final presence only, no RNG.
+  for (const colonist of colonists) {
+    if (colonist.present) colonist.presentTicksToday = [...colonist.presentTicksToday, nextTick];
+  }
+
   // Recorded after this tick's draws, so a resumed RNG reproduces the same future sequence.
   const tickAdvancedEntry: SimJournalEntry = {
     type: 'tick_advanced',

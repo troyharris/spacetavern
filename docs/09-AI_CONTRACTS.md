@@ -152,3 +152,15 @@ quote):` with opening + entries. Never shown to the player.
   - **Bookkeeping.** `ai_task_failed.task` adds `generate_colonist` and `compress_diary`. Extra
     keys on the non-strict envelope are stripped silently, so each new field is declared in its
     task-specific schema, never added informally.
+- 2026-12-08 — Phase 3 Step 2 implemented prompt budgets and the day slice:
+  - `PROMPT_BUDGET_CHARS` lives in `narrator/budget.ts`; `trimContextToBudget` trims in the contract
+    order (oldest diary entries, diary openings, then memories ranked beyond the top 3) and reports
+    `fits: false` rather than touching sim facts, the menu, or player text. Beat briefs are built
+    against `16,000 − (500 + 64)` so one stored brief fits both `narrate_beat` and
+    `resolve_player_action` with a maximum-length player input. Diaries are accepted by
+    `buildBeatBrief` but nothing supplies them until Step 7.
+  - `buildDaySlice` (`narrator/daySlice.ts`) replaces the orchestrator's `renderDaySlice`. It tallies
+    arrivals, departures, and drinks into one line per colonist, placed where that colonist first
+    appears, and keeps every other line verbatim — including `stock_out` lines, which are bounded by
+    the seat count (12 × 8 ticks). `colonist_turned_away` joins the tally when Step 4 adds it.
+  - `relationship_kind_changed` is a journal bookkeeping type (empty render, never player-facing).

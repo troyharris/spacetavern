@@ -99,3 +99,25 @@ export const SHOVE_MAX_DECAY_DAYS = 30;
 // Insolvency (docs/06): full recovery days after the triggering negative close.
 export const INSOLVENCY_GRACE_DAYS = 3;
 export const INDEX_DECIMALS = 1000; // effective indices round to three decimal places
+
+// Phase 3 Step 2 (docs/05): relationship kinds derive at ±40 affinity and hold until affinity
+// falls inside ±30 (hysteresis); hot memories decay by importance tier (days per lost point).
+// Off-screen daily step (docs/03, Phase 3 contract 3).
+export const OFFSCREEN_MOOD_SWING = 4; // mood += round((r * 2 - 1) * swing)
+export const OFFSCREEN_PAYDAY_MOOD_BONUS = 3;
+export const OFFSCREEN_TRAIT_MOOD_BIAS: Readonly<Record<string, number>> = {
+  melancholy: -2,
+  homesick: -1,
+  gregarious: 1,
+};
+export const COPRESENCE_MIN_SHARED_TICKS = 2;
+export const COPRESENCE_AFFINITY_GAIN = 1;
+export const COWORK_CHANCE = 0.1;
+export const COWORK_AFFINITY_GAIN = 1;
+export const OFFSCREEN_DECAY_BAND = 15; // edges with 0 < |affinity| <= band drift toward 0
+export const OFFSCREEN_DRIFT_CEILING = 30; // drift never lifts an edge above this
+
+export const KIND_ENTER_THRESHOLD = 40;
+export const KIND_KEEP_THRESHOLD = 30;
+export const HOT_MEMORY_COUNT = 5;
+export const MEMORY_DECAY_DAYS: Readonly<Record<number, number>> = { 4: 60, 3: 30, 2: 14, 1: 7 };

@@ -366,7 +366,7 @@ export function runGame(options: RunOptions): GameReport {
     const closingStock = state.menu.map((m) => m.stock ?? 0);
 
     const before = state;
-    const closed = runEndOfDay(state);
+    const closed = runEndOfDay(state, rng);
     checkStateInvariants(closed.state, `${ctx} closed`);
     const ledger = closed.ledger;
     const identity =

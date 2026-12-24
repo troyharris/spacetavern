@@ -199,6 +199,8 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'validation_clamped':
     case 'memory_added':
     case 'followup_scheduled':
+    case 'relationship_kind_changed':
+    case 'offscreen_day_simulated':
     case 'beat_created':
     case 'beat_expired':
     case 'ai_task_failed':

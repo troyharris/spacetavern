@@ -1,5 +1,4 @@
 import type { AiClient, AttemptRecord } from '../ai/client.js';
-import { CURRENCY_NAME } from '../content/tuning.js';
 import { WORLD_BIBLE } from '../content/world-bible.js';
 import type { SimEffect } from '../sim/effects.js';
 import {
@@ -8,7 +7,7 @@ import {
   RESOLVE_PLAYER_ACTION_JSON_SCHEMA,
   type Stance,
 } from '../shared/effects.js';
-import type { BeatBrief } from './brief.js';
+import { renderBeatPrompt, type BeatBrief } from './brief.js';
 import { validateAiResponse, type ValidationContext, type ValidationReport } from './validate.js';
 
 // The three slice AI tasks (docs/09 task table): narrate_beat, resolve_player_action,
@@ -93,24 +92,7 @@ async function runValidatedTask(
   };
 }
 
-function beatBriefText(brief: BeatBrief): string {
-  const occupants = brief.roomOccupants.length
-    ? brief.roomOccupants
-        .map(
-          (occupant) =>
-            `- id ${occupant.id}: ${occupant.name} (${occupant.job}), mood ${occupant.mood}, intoxication ${occupant.intoxication}`,
-        )
-        .join('\n')
-    : '- (the room is empty)';
-  return [
-    `Situation: ${brief.situation}`,
-    `Sim facts:\n${brief.simFacts.map((f) => `- ${f}`).join('\n')}`,
-    `Room occupants and valid witness IDs:\n${occupants}`,
-    `Hot context:\n${brief.hotContext}`,
-    `Effect budget: at most ${brief.effectBudget.maxTotal} total effects and at most ${brief.effectBudget.maxMemoriesPerColonist} add_memory effects per colonist. Deflected actions must have zero effects.`,
-    `Currency is "${CURRENCY_NAME}".`,
-  ].join('\n\n');
-}
+const beatBriefText = renderBeatPrompt;
 
 export async function narrateBeat(
   client: AiClient,

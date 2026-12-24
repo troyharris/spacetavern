@@ -221,6 +221,25 @@ export type SimJournalEntry =
       participants: number[];
       earliestDay: number;
       expiresDay: number | null;
+    }
+  | {
+      type: 'relationship_kind_changed';
+      source: number;
+      target: number;
+      from: SimRelationshipKind;
+      to: SimRelationshipKind;
+    }
+  | {
+      type: 'offscreen_day_simulated';
+      day: number;
+      moodShifts: { colonistId: number; from: number; to: number }[];
+      relationshipShifts: {
+        source: number;
+        target: number;
+        from: number;
+        to: number;
+        reason: 'copresence' | 'cowork' | 'decay';
+      }[];
     };
 
 export interface TickResult {

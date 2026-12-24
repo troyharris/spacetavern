@@ -252,5 +252,108 @@
     "wageIndex": 1,
     "supplyCostIndex": 1,
     "paydayTotal": 0
+  },
+  {
+    "type": "offscreen_day_simulated",
+    "day": 1,
+    "moodShifts": [
+      {
+        "colonistId": 1,
+        "from": 23,
+        "to": 24
+      },
+      {
+        "colonistId": 2,
+        "from": 1,
+        "to": 0
+      },
+      {
+        "colonistId": 3,
+        "from": 11,
+        "to": 10
+      },
+      {
+        "colonistId": 4,
+        "from": 0,
+        "to": -2
+      },
+      {
+        "colonistId": 5,
+        "from": -9,
+        "to": -16
+      }
+    ],
+    "relationshipShifts": [
+      {
+        "source": 1,
+        "target": 3,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 3,
+        "target": 1,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 1,
+        "target": 4,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 4,
+        "target": 1,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 2,
+        "target": 3,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 3,
+        "target": 2,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 2,
+        "target": 4,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 4,
+        "target": 2,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 3,
+        "target": 4,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      },
+      {
+        "source": 4,
+        "target": 3,
+        "from": 0,
+        "to": 1,
+        "reason": "copresence"
+      }
+    ]
   }
 ]

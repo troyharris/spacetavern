@@ -212,6 +212,34 @@ export const memoryAddedPayload = z.object({
   tags: z.array(z.string()),
 });
 
+// Bookkeeping (never player-facing): a derived relationship kind changed (docs/05, Phase 3).
+const relationshipKind = z.enum(['neutral', 'friends', 'rivals']);
+export const relationshipKindChangedPayload = z.object({
+  type: z.literal('relationship_kind_changed'),
+  source: z.number().int(),
+  target: z.number().int(),
+  from: relationshipKind,
+  to: relationshipKind,
+});
+
+// Bookkeeping (never player-facing): the coarse off-screen daily step (docs/03, Phase 3).
+export const offscreenDaySimulatedPayload = z.object({
+  type: z.literal('offscreen_day_simulated'),
+  day: z.number().int().positive(),
+  moodShifts: z.array(
+    z.object({ colonistId: z.number().int(), from: z.number().int(), to: z.number().int() }),
+  ),
+  relationshipShifts: z.array(
+    z.object({
+      source: z.number().int(),
+      target: z.number().int(),
+      from: z.number().int(),
+      to: z.number().int(),
+      reason: z.enum(['copresence', 'cowork', 'decay']),
+    }),
+  ),
+});
+
 export const followupScheduledPayload = z.object({
   type: z.literal('followup_scheduled'),
   hint: z.string(),
@@ -306,6 +334,8 @@ export const journalPayload = z.discriminatedUnion('type', [
   validationClampedPayload,
   memoryAddedPayload,
   followupScheduledPayload,
+  relationshipKindChangedPayload,
+  offscreenDaySimulatedPayload,
   beatCreatedPayload,
   beatOpenedPayload,
   aiTaskFailedPayload,
@@ -342,6 +372,8 @@ export type EffectAppliedPayload = z.infer<typeof effectAppliedPayload>;
 export type EffectRejectedPayload = z.infer<typeof effectRejectedPayload>;
 export type ValidationClampedPayload = z.infer<typeof validationClampedPayload>;
 export type MemoryAddedPayload = z.infer<typeof memoryAddedPayload>;
+export type OffscreenDaySimulatedPayload = z.infer<typeof offscreenDaySimulatedPayload>;
+export type RelationshipKindChangedPayload = z.infer<typeof relationshipKindChangedPayload>;
 export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
 export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
 export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;

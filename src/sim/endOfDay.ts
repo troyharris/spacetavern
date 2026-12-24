@@ -5,6 +5,9 @@ import type {
   SimJournalEntry,
   SimState,
 } from './types.js';
+import type { Rng } from './rng.js';
+import { runOffscreenDay } from './offscreen.js';
+import { recomputeKinds } from './relationships.js';
 import { economyForDay, isPayday, payWages } from './economy.js';
 import { END_OF_DAY_MOOD_RELAX, INSOLVENCY_GRACE_DAYS, MOOD_MAX, MOOD_MIN } from './tuning.js';
 
@@ -77,8 +80,9 @@ export function recoveryDaysRemaining(
   return Math.max(0, INSOLVENCY_GRACE_DAYS - (lastClosedDay - insolvencySinceDay));
 }
 
-// End-of-day pipeline (docs/03). Ledger, upkeep, paydays, solvency, and index decay are active. Purely deterministic; no RNG draws today.
-export function runEndOfDay(state: SimState): EndOfDayResult {
+// End-of-day pipeline (docs/03). Ledger, upkeep, paydays, the off-screen colonist step, solvency,
+// and index decay are active. The only RNG use is the `'offscreen'` stream (contract 3).
+export function runEndOfDay(state: SimState, rng: Rng): EndOfDayResult {
   let colonists = state.colonists.map((c) => ({ ...c }));
   const departureEntries: SimJournalEntry[] = [];
 
@@ -104,6 +108,12 @@ export function runEndOfDay(state: SimState): EndOfDayResult {
   const payday = isPayday(state.day);
   const wages = payday ? payWages(colonists, state.economy.wageIndex) : null;
   if (wages) colonists = wages.colonists;
+
+  // Off-screen step (docs/03): after wages, before solvency; never touches tavern cash.
+  const offscreen = runOffscreenDay(state.day, colonists, state.relationships, payday, rng);
+  colonists = offscreen.colonists;
+  const kinds = recomputeKinds(offscreen.relationships);
+  const offscreenEntries: SimJournalEntry[] = [offscreen.entry, ...kinds.entries];
 
   // Next-day indices: decay is evaluated at D+1 and expired shoves are dropped (docs/03 step 5).
   const nextDay = state.day + 1;
@@ -166,6 +176,7 @@ export function runEndOfDay(state: SimState): EndOfDayResult {
       tick: 0,
       phase: 'closed',
       colonists,
+      relationships: kinds.relationships,
       tavern: {
         ...state.tavern,
         cash: closingCash,
@@ -180,7 +191,14 @@ export function runEndOfDay(state: SimState): EndOfDayResult {
       },
       economy: next.economy,
     },
-    entries: [...departureEntries, upkeepEntry, ledgerEntry, ...solvency.entries, ...tail],
+    entries: [
+      ...departureEntries,
+      upkeepEntry,
+      ledgerEntry,
+      ...offscreenEntries,
+      ...solvency.entries,
+      ...tail,
+    ],
     ledger,
     ending: solvency.ending,
   };

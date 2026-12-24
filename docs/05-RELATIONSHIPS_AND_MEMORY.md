@@ -85,3 +85,14 @@ never quote):`. Personnel files show bio facts and relationship words only.
     folds the rest into an opening ≤ 900 chars. Compression is idempotent, never blocks play, and
     retries nightly (ADR-0007 clarification).
   - **Casting.** Spotlight rotation weights are in `07`.
+- 2026-12-08 — Phase 3 Step 2 implemented kinds, decay, and hot context v2:
+  - **Boundary readings.** `deriveKind` enters `friends`/`rivals` at ±40 (inclusive) and keeps a held
+    kind while every governing affinity is ≥ 30 (friends) or ≤ −30 (rivals), inclusive; below that it
+    re-derives from the entry thresholds, so an edge that jumps straight across zero becomes `rivals`
+    or `neutral`, never a stale `friends`. A missing reverse edge counts as affinity 0 (so one-sided
+    affection is never `friends`). Recompute runs once per `applyEffects` batch, after all effects.
+  - **Hot context v2.** A participant's block names the colonist→player kind
+    (`… affinity A, romance R, kind K`) and adds `Feelings about others in the room:` with up to
+    three of that colonist's own edges to _present_ colonists, by |affinity| desc then target id
+    (zero-affinity edges skipped). Memories show _effective_ importance. The orchestrator
+    (`loadHotMemories`) ranks the store's bounded candidate set with `sim/memory.ts`.

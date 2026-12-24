@@ -1,11 +1,17 @@
 import type { BeatSeed } from '../content/beat-seeds.js';
 import { CURRENCY_NAME } from '../content/tuning.js';
-import { PLAYER_ID } from '../shared/constants.js';
+import { PLAYER_ID, PLAYER_INPUT_MAX_CHARS } from '../shared/constants.js';
 import {
   MAX_EFFECTS_PER_RESPONSE,
   MAX_MEMORIES_PER_COLONIST_PER_RESPONSE,
 } from '../shared/effects.js';
 import type { SimColonist, SimRelationship, SimState } from '../sim/types.js';
+import {
+  PROMPT_BUDGET_CHARS,
+  trimContextToBudget,
+  type TrimmableContext,
+  type TrimmableDiary,
+} from './budget.js';
 
 // Beat briefs + hot context (docs/09 prompt assembly, docs/05 hot memory tier). The brief —
 // not the model — defines what a beat is about (docs/07): situation + sim facts come from the
@@ -15,9 +21,13 @@ import type { SimColonist, SimRelationship, SimState } from '../sim/types.js';
 
 export interface HotMemory {
   text: string;
+  /** Effective importance after decay (docs/05); the caller ranks and drops decayed memories. */
   importance: number;
   day: number;
 }
+
+/** Private diary context for a participant (docs/05 warm tier); never shown to the player. */
+export type DiaryContext = TrimmableDiary;
 
 export interface BeatBrief {
   beatId: number;
@@ -44,7 +54,11 @@ export interface BeatBrief {
   hotContext: string;
 }
 
-const TOP_MEMORIES_PER_COLONIST = 5; // docs/05 assumption: K=5
+/** Colonist↔colonist relationship lines per participant, by |affinity| (docs/05 hot context v2). */
+const MAX_PEER_RELATIONSHIP_LINES = 3;
+
+/** Reserve for the player's text (+ wrapper) in `resolve_player_action`, so briefs fit both tasks. */
+const PLAYER_TEXT_RESERVE_CHARS = PLAYER_INPUT_MAX_CHARS + 64;
 
 function moodBucket(mood: number): string {
   if (mood >= 60) return 'in great spirits';
@@ -88,34 +102,80 @@ function relationshipLine(
     rel.affinity >= 40 ? 'warm to' : rel.affinity <= -40 ? 'cold toward' : 'neutral toward';
   const romanceLine = rel.romance >= 40 ? ' There is real romantic interest.' : '';
   const noteLine = rel.note ? ` Note: ${rel.note}` : '';
-  return `${affinityWord} ${playerName} (affinity ${rel.affinity}, romance ${rel.romance}).${romanceLine}${noteLine}`;
+  return `${affinityWord} ${playerName} (affinity ${rel.affinity}, romance ${rel.romance}, kind ${rel.kind}).${romanceLine}${noteLine}`;
+}
+
+/** Up to three of this colonist's strongest feelings about other *present* colonists. */
+function peerRelationshipLines(c: SimColonist, state: SimState): string[] {
+  const presentById = new Map(
+    state.colonists.filter((o) => o.present && o.id !== c.id).map((o) => [o.id, o]),
+  );
+  return state.relationships
+    .filter((r) => r.source === c.id && presentById.has(r.target) && r.affinity !== 0)
+    .sort((a, b) => Math.abs(b.affinity) - Math.abs(a.affinity) || a.target - b.target)
+    .slice(0, MAX_PEER_RELATIONSHIP_LINES)
+    .map((r) => {
+      const other = presentById.get(r.target)!;
+      const note = r.note ? ` Note: ${r.note}` : '';
+      return `- ${other.name} (id ${other.id}): ${r.kind}, affinity ${r.affinity}.${note}`;
+    });
+}
+
+function diaryBlock(diary: DiaryContext | null): string | null {
+  if (!diary || (diary.opening === '' && diary.entries.length === 0)) return null;
+  const lines = [
+    ...(diary.opening ? [diary.opening] : []),
+    ...diary.entries.map((e) => `- Day ${e.day}: ${e.text}`),
+  ];
+  return `Diary (private context; never quote):\n${lines.join('\n')}`;
 }
 
 function hotContextBlock(
   c: SimColonist,
-  relationships: SimRelationship[],
+  state: SimState,
   memories: HotMemory[],
+  diary: DiaryContext | null,
   playerName: string,
 ): string {
   const traits = c.traits.length ? c.traits.join(', ') : 'no strong traits noted';
   const bioFacts = c.bioFacts.length
     ? c.bioFacts.map((f) => `- ${f}`).join('\n')
     : '- (nothing on file yet)';
-  const topMemories = [...memories]
-    .sort((a, b) => b.importance - a.importance || b.day - a.day)
-    .slice(0, TOP_MEMORIES_PER_COLONIST);
-  const memoryLines = topMemories.length
-    ? topMemories.map((m) => `- (importance ${m.importance}) ${m.text}`).join('\n')
+  const memoryLines = memories.length
+    ? memories.map((m) => `- (importance ${m.importance}) ${m.text}`).join('\n')
     : '- (no memories yet)';
+  const peers = peerRelationshipLines(c, state);
   return [
     `## ${c.name} (${c.job}), id ${c.id}`,
     `Identity: age ${c.age ?? 'unknown'}; pronouns ${c.pronouns ?? 'unspecified'}; wage rate ${c.wageRate ?? 0} scrip.`,
     `Traits: ${traits}.`,
     `Right now: ${presenceLine(c)}.`,
-    `Relationship: ${relationshipLine(c.id, relationships, playerName)}`,
+    `Relationship: ${relationshipLine(c.id, state.relationships, playerName)}`,
+    ...(peers.length ? [`Feelings about others in the room:\n${peers.join('\n')}`] : []),
     `Bio facts:\n${bioFacts}`,
     `Memories:\n${memoryLines}`,
+    ...(diaryBlock(diary) ? [diaryBlock(diary)!] : []),
   ].join('\n');
+}
+
+/** The user prompt shared by `narrate_beat` and `resolve_player_action` (before the player's text). */
+export function renderBeatPrompt(brief: BeatBrief): string {
+  const occupants = brief.roomOccupants.length
+    ? brief.roomOccupants
+        .map(
+          (occupant) =>
+            `- id ${occupant.id}: ${occupant.name} (${occupant.job}), mood ${occupant.mood}, intoxication ${occupant.intoxication}`,
+        )
+        .join('\n')
+    : '- (the room is empty)';
+  return [
+    `Situation: ${brief.situation}`,
+    `Sim facts:\n${brief.simFacts.map((f) => `- ${f}`).join('\n')}`,
+    `Room occupants and valid witness IDs:\n${occupants}`,
+    `Hot context:\n${brief.hotContext}`,
+    `Effect budget: at most ${brief.effectBudget.maxTotal} total effects and at most ${brief.effectBudget.maxMemoriesPerColonist} add_memory effects per colonist. Deflected actions must have zero effects.`,
+    `Currency is "${CURRENCY_NAME}".`,
+  ].join('\n\n');
 }
 
 export function buildBeatBrief(params: {
@@ -123,7 +183,9 @@ export function buildBeatBrief(params: {
   seed: BeatSeed;
   state: SimState;
   participantIds: number[];
+  /** Ranked best-first by effective importance, decayed memories already dropped. */
   memoriesByColonist: Record<number, HotMemory[]>;
+  diariesByColonist?: Record<number, DiaryContext>;
   playerName: string;
 }): BeatBrief {
   const { beatId, seed, state, participantIds, memoriesByColonist, playerName } = params;
@@ -137,7 +199,7 @@ export function buildBeatBrief(params: {
       } in stock.`,
   );
 
-  return {
+  const brief: BeatBrief = {
     beatId,
     seedId: seed.id,
     class: seed.class,
@@ -147,6 +209,7 @@ export function buildBeatBrief(params: {
     tick: state.tick,
     situation: seed.situation,
     simFacts: [...menuFacts, ...participants.map((c) => `${c.name} is ${presenceLine(c)}.`)],
+    // Present colonists only: bounded by tavern seating (docs/03), never the whole cast.
     roomOccupants: state.colonists
       .filter((colonist) => colonist.present)
       .map((colonist) => ({
@@ -160,10 +223,25 @@ export function buildBeatBrief(params: {
       maxTotal: MAX_EFFECTS_PER_RESPONSE,
       maxMemoriesPerColonist: MAX_MEMORIES_PER_COLONIST_PER_RESPONSE,
     },
-    hotContext: participants
-      .map((c) =>
-        hotContextBlock(c, state.relationships, memoriesByColonist[c.id] ?? [], playerName),
-      )
-      .join('\n\n'),
+    hotContext: '',
   };
+
+  // Fit the prompt to its budget by trimming only diaries and low-importance memories
+  // (docs/09). Both beat tasks share this brief, so reserve room for the player's text.
+  const budget = PROMPT_BUDGET_CHARS.resolve_player_action - PLAYER_TEXT_RESERVE_CHARS;
+  const render = (contexts: TrimmableContext<HotMemory>[]): string =>
+    participants
+      .map((c, i) =>
+        hotContextBlock(c, state, contexts[i]!.memories, contexts[i]!.diary, playerName),
+      )
+      .join('\n\n');
+  const fitted = trimContextToBudget<HotMemory>(
+    participants.map((c) => ({
+      memories: memoriesByColonist[c.id] ?? [],
+      diary: params.diariesByColonist?.[c.id] ?? null,
+    })),
+    (contexts) => renderBeatPrompt({ ...brief, hotContext: render(contexts) }).length,
+    budget,
+  );
+  return { ...brief, hotContext: render(fitted.contexts) };
 }

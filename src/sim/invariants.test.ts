@@ -165,7 +165,7 @@ function playFullEvening(seed: number): { entries: SimJournalEntry[]; states: Si
     entries.push(...result.entries);
     states.push(state);
   }
-  const endOfDay = runEndOfDay(state);
+  const endOfDay = runEndOfDay(state, createRng(1));
   entries.push(...endOfDay.entries);
   states.push(endOfDay.state);
   return { entries, states };
@@ -249,7 +249,7 @@ describe('sim invariants (property tests across many seeds)', () => {
         state = result.state;
         entries.push(...result.entries);
       }
-      const endOfDay = runEndOfDay(state);
+      const endOfDay = runEndOfDay(state, createRng(1));
       entries.push(...endOfDay.entries);
 
       expect(entries).toEqual(unbroken);

@@ -10,6 +10,7 @@ import {
   shoveContribution,
 } from './economy.js';
 import { runEndOfDay } from './endOfDay.js';
+import { createRng } from './rng.js';
 import { effectiveRestockUnitCost, openManagedDay } from './management.js';
 import type { SimColonist, SimEconomyShove, SimState } from './types.js';
 
@@ -115,13 +116,13 @@ describe('payday calendar and amounts', () => {
 describe('end-of-day paydays', () => {
   it('does not pay on Day 6 or 8 but pays on Days 7 and 14 as external inflow', () => {
     for (const day of [6, 8]) {
-      const result = runEndOfDay(baseState({ day }));
+      const result = runEndOfDay(baseState({ day }), createRng(1));
       expect(result.ledger.paydayTotal).toBe(0);
       expect(result.entries.some((e) => e.type === 'wages_paid')).toBe(false);
       expect(result.state.colonists.map((c) => c.cash)).toEqual([10, 10, 10]);
     }
     for (const day of [7, 14]) {
-      const result = runEndOfDay(baseState({ day }));
+      const result = runEndOfDay(baseState({ day }), createRng(1));
       expect(result.ledger.paydayTotal).toBe(245);
       expect(result.state.colonists.map((c) => c.cash)).toEqual([136, 129, 10]);
       expect(result.state.tavern.cash).toBe(82); // 100 - upkeep only; wages never reduce it
@@ -153,7 +154,7 @@ describe('end-of-day paydays', () => {
       supplyCostIndex: 1,
       activeShoves: [shove({ id: 'w', index: 'wage', amount: -0.3, startDay: 7, decayDays: 10 })],
     };
-    const result = runEndOfDay(baseState({ day: 7, economy }));
+    const result = runEndOfDay(baseState({ day: 7, economy }), createRng(1));
     expect(result.ledger.wageIndex).toBe(0.7);
     expect(result.ledger.paydayTotal).toBe(paydayAmount(18, 0.7) + paydayAmount(17, 0.7));
     expect(result.state.economy.wageIndex).toBe(0.73); // Day 8: 1 - 0.3 * 0.9
@@ -257,7 +258,7 @@ describe('next-day update ordering', () => {
     if (!applied.ok) throw new Error(applied.reason);
     expect(applied.state.economy.supplyCostIndex).toBe(1.3); // same day: immediate, undecayed
 
-    const closed = runEndOfDay({ ...applied.state, phase: 'evening', tick: 12 });
+    const closed = runEndOfDay({ ...applied.state, phase: 'evening', tick: 12 }, createRng(1));
     expect(closed.ledger.supplyCostIndex).toBe(1.3); // Day 15's ledger keeps the day's index
     expect(closed.state.day).toBe(16);
     expect(closed.state.economy.supplyCostIndex).toBe(1.27); // next day: 1 + 0.3 * 0.9
@@ -275,7 +276,7 @@ describe('next-day update ordering', () => {
       day: 24,
       economy: { wageIndex: 1, supplyCostIndex: 1.03, activeShoves: [shove({ startDay: 15 })] },
     });
-    const closed = runEndOfDay(state);
+    const closed = runEndOfDay(state, createRng(1));
     expect(closed.state.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
     expect(closed.entries).toContainEqual({
       type: 'economy_indices_updated',
@@ -287,7 +288,7 @@ describe('next-day update ordering', () => {
   });
 
   it('emits no indices entry when nothing changes', () => {
-    const closed = runEndOfDay(baseState());
+    const closed = runEndOfDay(baseState(), createRng(1));
     expect(closed.entries.some((e) => e.type === 'economy_indices_updated')).toBe(false);
   });
 
@@ -296,7 +297,7 @@ describe('next-day update ordering', () => {
       day: 14,
       economy: { wageIndex: 0.8, supplyCostIndex: 1.2, activeShoves: [shove({ startDay: 10 })] },
     });
-    expect(runEndOfDay(state)).toEqual(runEndOfDay(state));
+    expect(runEndOfDay(state, createRng(1))).toEqual(runEndOfDay(state, createRng(1)));
   });
 });
 

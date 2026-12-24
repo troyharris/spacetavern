@@ -55,10 +55,10 @@
       "summary": {
         "seeds": 250,
         "survivors": 250,
-        "closingCashP5": 198,
-        "closingCashP50": 547,
-        "closingCashP95": 959,
-        "day84CashP5": 861,
+        "closingCashP5": 199,
+        "closingCashP50": 553,
+        "closingCashP95": 976,
+        "day84CashP5": 876,
         "minStock": 0
       }
     },
@@ -72,8 +72,8 @@
         "temporaryInsolvencies": 0,
         "latestInsolvencyClearDay": 0,
         "insolvencyClearDeadline": 78,
-        "closingCashP5": 197,
-        "closingCashP50": 486,
+        "closingCashP5": 198,
+        "closingCashP50": 493,
         "minStock": 0
       }
     },
@@ -83,9 +83,9 @@
       "summary": {
         "seeds": 250,
         "survivors": 250,
-        "closingCashP5": 160,
-        "closingCashP50": 226,
-        "closingCashP95": 318
+        "closingCashP5": 163,
+        "closingCashP50": 228,
+        "closingCashP95": 316
       }
     }
   ]

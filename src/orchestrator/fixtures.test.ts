@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFixtureAiClient } from '../ai/index.js';
 import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { loadHotMemories } from './beats.js';
 import { buildBeatBrief } from '../narrator/brief.js';
 import { PLAYER_ID } from '../shared/constants.js';
 import * as beatRepo from '../store/beatRepo.js';
@@ -10,7 +11,6 @@ import { listFollowups } from '../store/followupRepo.js';
 import { loadGame, saveSnapshot } from '../store/gameRepo.js';
 import { listJournal } from '../store/gameRepo.js';
 import { runMigrations } from '../store/migrations/index.js';
-import { topMemoriesByColonist } from '../store/memoryRepo.js';
 import { createNewGame } from './orchestrator.js';
 import { snapshotToSimState } from './stateMapping.js';
 import { advanceAndSettle, letItPassAndSettle, resolveBeatAndSettle } from './testHelpers.js';
@@ -46,7 +46,7 @@ function setupBeatAwaitingInput(
     seed,
     state: snapshotToSimState(updated),
     participantIds,
-    memoriesByColonist: topMemoriesByColonist(db, gameId, participantIds),
+    memoriesByColonist: loadHotMemories(db, gameId, participantIds, updated.day),
     playerName: updated.player.name,
   });
   beatRepo.setBeatCast(db, beatId, participantIds, brief);
@@ -152,7 +152,7 @@ describe('canonical scenario: the punch', () => {
     const dmitri = snapshot.colonists.find((c) => c.id === 2);
     expect(dmitri?.present).toBe(false);
 
-    const memories = topMemoriesByColonist(db, gameId, [1, 2]);
+    const memories = loadHotMemories(db, gameId, [1, 2], loadGame(db, gameId)!.day);
     expect(memories[2]?.[0]?.importance).toBe(5);
     expect(memories[1]?.[0]?.text).toContain('punch');
 
@@ -212,7 +212,7 @@ describe('canonical scenario: the romantic pass', () => {
     expect(rel?.romance).toBe(15);
     expect(rel?.affinity).toBe(6);
 
-    const memories = topMemoriesByColonist(db, gameId, [5]);
+    const memories = loadHotMemories(db, gameId, [5], loadGame(db, gameId)!.day);
     expect(memories[5]).toHaveLength(1);
   });
 });
