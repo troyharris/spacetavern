@@ -16,6 +16,45 @@ describe('ambient presentation variety', () => {
   });
 });
 
+describe('Phase 3 routine template pools (12 seats, ids to 25)', () => {
+  const types = ['colonist_arrived', 'colonist_departed', 'colonist_turned_away'] as const;
+
+  it.each(types)('%s lines differ for ids within 16 of each other in one tick', (type) => {
+    const lines = Array.from({ length: 16 }, (_, index) =>
+      renderJournalLine({ type, colonistId: index + 1, name: 'SAME NAME' }, ctx(3)),
+    );
+    expect(new Set(lines).size).toBe(16);
+  });
+
+  it.each(types)('%s never repeats a line for one colonist across an evening', (type) => {
+    for (const colonistId of [1, 12, 25]) {
+      const lines = Array.from({ length: 8 }, (_, index) =>
+        renderJournalLine({ type, colonistId, name: 'SAME NAME' }, ctx(index + 1)),
+      );
+      expect(new Set(lines).size).toBe(8);
+    }
+  });
+
+  it('never repeats a drink line for one colonist across an evening', () => {
+    const lines = Array.from({ length: 8 }, (_, index) =>
+      renderJournalLine(
+        { type: 'drink_ordered', colonistId: 25, name: 'N', item: 'swill', price: 4 },
+        ctx(index + 1),
+      ),
+    );
+    expect(new Set(lines).size).toBe(8);
+  });
+
+  it('renders turned-away lines in fiction with the name', () => {
+    const text = renderJournalLine(
+      { type: 'colonist_turned_away', colonistId: 20, name: 'Voss' },
+      ctx(2),
+    );
+    expect(text).toContain('Voss');
+    expect(text).not.toContain('{');
+  });
+});
+
 describe('routine event presentation variety', () => {
   it.each(['colonist_arrived', 'colonist_departed'] as const)(
     'varies %s phrasing across the slice cast in one tick',

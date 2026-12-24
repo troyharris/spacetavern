@@ -16,6 +16,7 @@ interface Tally {
   name: string;
   arrived: number;
   departed: number;
+  turnedAway: number;
   drinks: number;
 }
 
@@ -23,8 +24,8 @@ function tallyText(t: Tally): string {
   const parts: string[] = [];
   if (t.arrived > 0) parts.push(`arrived ${t.arrived}×`);
   if (t.departed > 0) parts.push(`departed ${t.departed}×`);
+  if (t.turnedAway > 0) parts.push(`turned away ${t.turnedAway}×`);
   if (t.drinks > 0) parts.push(`${t.drinks} ${t.drinks === 1 ? 'drink' : 'drinks'}`);
-  // `colonist_turned_away` joins this list when it exists (Phase 3 Step 4).
   return `${t.name}: ${parts.join(', ')}`;
 }
 
@@ -36,7 +37,7 @@ export function buildDaySlice(rows: DaySliceRow[], seed: number): string {
   const tallyFor = (colonistId: number, name: string): Tally => {
     let t = tallies.get(colonistId);
     if (!t) {
-      t = { name, arrived: 0, departed: 0, drinks: 0 };
+      t = { name, arrived: 0, departed: 0, turnedAway: 0, drinks: 0 };
       tallies.set(colonistId, t);
       slots.push({ tally: colonistId });
     }
@@ -51,6 +52,9 @@ export function buildDaySlice(rows: DaySliceRow[], seed: number): string {
         break;
       case 'colonist_departed':
         tallyFor(payload.colonistId, payload.name).departed++;
+        break;
+      case 'colonist_turned_away':
+        tallyFor(payload.colonistId, payload.name).turnedAway++;
         break;
       case 'drink_ordered':
         tallyFor(payload.colonistId, payload.name).drinks++;

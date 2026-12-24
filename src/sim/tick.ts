@@ -31,6 +31,7 @@ import {
   MOOD_MAX,
   MOOD_MIN,
   MENU_BASE_WEIGHTS,
+  JOB_ITEM_BONUS,
   MENU_JOB_WEIGHT_BONUS,
   PURCHASE_AFFORDABILITY_DIVISOR,
   PURCHASE_AFFORDABILITY_MAX,
@@ -52,6 +53,7 @@ import {
   REPUTATION_MIN,
   STAY_MAX_TICKS,
   STAY_MIN_TICKS,
+  TAVERN_SEATS,
 } from './tuning.js';
 
 function clamp(value: number, min: number, max: number): number {
@@ -128,13 +130,7 @@ export function menuItemWeight(colonist: SimColonist, item: SimMenuItem): number
   if (colonist.cash < item.price) return 0;
   let weight = MENU_BASE_WEIGHTS[item.displayOrder] ?? 0;
   const job = colonist.job.toLowerCase();
-  if ((job === 'hauler' || job === 'welder') && item.displayOrder === 0) {
-    weight += MENU_JOB_WEIGHT_BONUS;
-  } else if ((job === 'admin' || job === 'med-tech') && item.displayOrder === 2) {
-    weight += MENU_JOB_WEIGHT_BONUS;
-  } else if (job === 'botanist' && item.displayOrder === 1) {
-    weight += MENU_JOB_WEIGHT_BONUS;
-  }
+  if (JOB_ITEM_BONUS[job] === item.displayOrder) weight += MENU_JOB_WEIGHT_BONUS;
   return weight;
 }
 
@@ -208,7 +204,12 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
   }
 
   // 2. Arrivals — the Phase 1 sociability/mood base multiplied by the three legible economy paths.
+  // Every draw (arrival roll, then stay roll on success) happens in colonist order regardless of
+  // capacity, so RNG positions are unchanged. Would-be arrivals are then admitted up to the free
+  // seats (docs/03, Phase 3 Contract 2): ranked by roll / p ascending, ties by colonist id.
   const arrivalEntries: SimJournalEntry[] = [];
+  const turnedAwayEntries: SimJournalEntry[] = [];
+  const wouldArrive: { colonist: SimColonist; score: number; stay: number }[] = [];
   for (const colonist of colonists) {
     if (colonist.present || departedThisTick.has(colonist.id)) continue;
     const p = arrivalProbability(colonist, menu, tavern.reputation);
@@ -216,12 +217,30 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
     if (arrivalRoll < p) {
       const stayRoll = rng.next('arrivals');
       const stay = STAY_MIN_TICKS + Math.floor(stayRoll * (STAY_MAX_TICKS - STAY_MIN_TICKS + 1));
+      wouldArrive.push({ colonist, score: arrivalRoll / p, stay });
+    }
+  }
+  const freeSeats = Math.max(0, TAVERN_SEATS - colonists.filter((c) => c.present).length);
+  const admitted = new Set(
+    [...wouldArrive]
+      .sort((a, b) => a.score - b.score || a.colonist.id - b.colonist.id)
+      .slice(0, freeSeats)
+      .map((candidate) => candidate.colonist.id),
+  );
+  for (const { colonist, stay } of wouldArrive) {
+    if (admitted.has(colonist.id)) {
       colonist.present = true;
       // `departsAfterTick` is the last tick they remain present. Inclusive arithmetic makes
       // a one-tick stay cover only this arrival tick and a four-tick stay cover exactly four.
       colonist.departsAfterTick = nextTick + stay - 1;
       arrivalEntries.push({
         type: 'colonist_arrived',
+        colonistId: colonist.id,
+        name: colonist.name,
+      });
+    } else {
+      turnedAwayEntries.push({
+        type: 'colonist_turned_away',
         colonistId: colonist.id,
         name: colonist.name,
       });
@@ -305,6 +324,12 @@ export function runTick(state: SimState, _action: SimAction, rng: Rng): TickResu
 
   return {
     state: { ...state, tick: nextTick, phase: 'evening', colonists, tavern, menu },
-    entries: [tickAdvancedEntry, ...departureEntries, ...arrivalEntries, ...purchaseEntries],
+    entries: [
+      tickAdvancedEntry,
+      ...departureEntries,
+      ...arrivalEntries,
+      ...turnedAwayEntries,
+      ...purchaseEntries,
+    ],
   };
 }

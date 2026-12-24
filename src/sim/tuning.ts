@@ -54,6 +54,25 @@ export const PURCHASE_MELANCHOLY_LOW_MOOD_TERM = 0.05;
 export const MENU_BASE_WEIGHTS = [3, 2, 1] as const;
 export const MENU_JOB_WEIGHT_BONUS = 2;
 
+/** Seats in the tavern (Phase 3 Contract 2); arrivals past the free seats are turned away. */
+export const TAVERN_SEATS = 12;
+
+/**
+ * Per-job drink preference (Phase 3 Contract 1): the menu `displayOrder` that receives
+ * `MENU_JOB_WEIGHT_BONUS` (0 cheap, 1 standard, 2 premium). Unlisted jobs get no bonus.
+ */
+export const JOB_ITEM_BONUS: Readonly<Record<string, number>> = {
+  hauler: 0,
+  welder: 0,
+  driller: 0,
+  mechanic: 0,
+  admin: 2,
+  'med-tech': 2,
+  geologist: 2,
+  botanist: 1,
+  comms: 1,
+};
+
 export const MAX_INTOXICATION = 5;
 
 export const MOOD_MIN = -100;

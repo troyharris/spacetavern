@@ -65,6 +65,7 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'tick_advanced',
   'colonist_arrived',
   'colonist_departed',
+  'colonist_turned_away',
   'drink_ordered',
   'stock_out',
   'menu_prices_set',

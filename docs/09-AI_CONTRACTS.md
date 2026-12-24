@@ -162,5 +162,5 @@ quote):` with opening + entries. Never shown to the player.
   - `buildDaySlice` (`narrator/daySlice.ts`) replaces the orchestrator's `renderDaySlice`. It tallies
     arrivals, departures, and drinks into one line per colonist, placed where that colonist first
     appears, and keeps every other line verbatim — including `stock_out` lines, which are bounded by
-    the seat count (12 × 8 ticks). `colonist_turned_away` joins the tally when Step 4 adds it.
+    the seat count (12 × 8 ticks). `colonist_turned_away` joins the tally (added in Step 4, 2026-12-24).
   - `relationship_kind_changed` is a journal bookkeeping type (empty render, never player-facing).

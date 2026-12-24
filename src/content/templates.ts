@@ -30,6 +30,29 @@ const DRINK_ORDER_LINES: string[] = [
   '{name} fishes out {price} {currency} and nurses {item} beneath the bad lights.',
   '{name} leaves {price} {currency} by the till and carries {item} back to the room.',
   '{name} pays {price} {currency} for {item}, no tab and no conversation.',
+  '{name} puts {price} {currency} on the bar for {item} and says nothing.',
+  '{name} flicks {price} {currency} across the counter and collects {item}.',
+  '{name} pays {price} {currency} for {item} and turns to watch the door.',
+  '{name} counts {price} {currency} out in small coins and takes {item} to a corner.',
+];
+
+const TURNED_AWAY_LINES: string[] = [
+  '{name} reaches the door, sees every seat taken, and turns back into the corridor.',
+  '{name} looks over the packed room and decides against pushing in.',
+  '{name} peers through the hatch at the full house and walks away.',
+  '{name} finds no stool free and retreats down the passage.',
+  '{name} hovers at the threshold, then gives up on the crowd.',
+  '{name} gets as far as the airlock lamp before the crush turns them around.',
+  '{name} counts the occupied stools, sighs, and goes back the way they came.',
+  '{name} cannot find room to stand and leaves with a shrug.',
+  '{name} tries the door, meets a wall of backs, and withdraws.',
+  '{name} lingers in the passage, hears the din, and heads off.',
+  '{name} squints into the crowded dark and decides it is not worth it tonight.',
+  '{name} turns away from the full bar with a muttered word.',
+  '{name} sees the last seat go and steps back from the hatch.',
+  '{name} stands in the doorway until the room makes it clear there is no space.',
+  '{name} shakes their head at the heaving room and leaves.',
+  '{name} backs out of the crush and lets the hatch cycle shut.',
 ];
 
 const STOCK_OUT_LINES: string[] = [
@@ -52,6 +75,10 @@ const ARRIVAL_LINES: string[] = [
   '{name} crosses the threshold and takes in who is here.',
   '{name} pushes in from the station passage and makes for an open stool.',
   '{name} enters under the airlock lamp and squints into the dim room.',
+  '{name} edges in sideways through the crowd at the hatch.',
+  '{name} comes in blinking under the tavern lamps.',
+  '{name} slides through the door behind a gust of recycled air.',
+  '{name} pushes into the warm noise and looks for a stool.',
 ];
 
 const DEPARTURE_LINES: string[] = [
@@ -67,12 +94,18 @@ const DEPARTURE_LINES: string[] = [
   '{name} heads for the shaft-side corridor without ceremony.',
   '{name} gathers their things and goes back out onto the station.',
   '{name} crosses to the hatch and is gone when it seals again.',
+  '{name} downs the last of it and ducks out through the hatch.',
+  '{name} nods at no one in particular and leaves.',
+  '{name} shoulders back into the corridor chill.',
+  '{name} pays up, stands, and is swallowed by the passage.',
 ];
 
 /**
- * Slice events have at most five colonists. A seven-step walk keeps different colonists in the
- * same or adjacent ticks on different templates, while the daily offset changes the cadence on
- * later evenings. It remains deterministic and presentation-only.
+ * Up to 12 colonists are seated and ids run to 25. Pools hold 16 lines. A seven-step walk
+ * (coprime to 16) gives one colonist 8 distinct lines across a full evening, and any ids that
+ * differ by less than 16 in the same tick get different lines; ids 16 apart (for example 1 and
+ * 17) can share a line, which is accepted. The daily offset shifts the cadence on later evenings.
+ * Deterministic and presentation-only (never the sim RNG).
  */
 function renderRoutineEvent(
   templates: readonly string[],
@@ -137,6 +170,14 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return renderRoutineEvent(
         DEPARTURE_LINES,
         'departure',
+        payload.name,
+        payload.colonistId,
+        ctx,
+      );
+    case 'colonist_turned_away':
+      return renderRoutineEvent(
+        TURNED_AWAY_LINES,
+        'turned-away',
         payload.name,
         payload.colonistId,
         ctx,

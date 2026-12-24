@@ -115,3 +115,14 @@ moodShifts, relationshipShifts }`. Mood drift runs after the existing end-of-day
     `friends`/`rivals` kind; transitions come from AI effects, and drift only recomputes them.
   - **Health/status:** Phase 3 adds `colonists.status` (`active` only) and no health flags or
     injuries; the "flags advancing" clause above stays Future.
+- 2026-12-24 — Phase 3 Step 4 implemented Contracts 1 and 2:
+  - Capacity is in `runTick`: every arrival and stay draw still happens in colonist order, then
+    candidates are ranked by `roll / p` (ties by colonist id) and admitted up to
+    `TAVERN_SEATS − present`. Turned-away entries follow the arrival entries in the tick's journal
+    order. Ties and seated-colonist counts are unit-tested; the starter golden is byte-identical.
+  - `rollCastArchetypes(rng, roster)` (`sim/cast.ts`; roster data in `content/cast-roster.ts`)
+    draws only from stream `'cast'` in the contract order. Trait draws use a shrinking pool: a
+    conflicting pick is discarded and redrawn, so the 2–3 trait count is always met. Nothing
+    consumes the archetypes yet (Step 6 persists them and runs generation).
+  - `JOB_ITEM_BONUS` (`sim/tuning.ts`) replaces the hard-coded job branch in `menuItemWeight`;
+    the five starter jobs weight exactly as before. Unlisted jobs get no bonus.

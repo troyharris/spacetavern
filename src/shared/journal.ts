@@ -29,6 +29,12 @@ export const colonistDepartedPayload = z.object({
   name: z.string(),
 });
 
+export const colonistTurnedAwayPayload = z.object({
+  type: z.literal('colonist_turned_away'),
+  colonistId: z.number().int(),
+  name: z.string(),
+});
+
 export const drinkOrderedPayload = z.object({
   type: z.literal('drink_ordered'),
   colonistId: z.number().int(),
@@ -313,6 +319,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   tickAdvancedPayload,
   colonistArrivedPayload,
   colonistDepartedPayload,
+  colonistTurnedAwayPayload,
   drinkOrderedPayload,
   stockOutPayload,
   menuPricesSetPayload,

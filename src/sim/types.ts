@@ -148,6 +148,7 @@ export type SimJournalEntry =
   | { type: 'tick_advanced'; day: number; tick: number; rngPositions: Record<string, number> }
   | { type: 'colonist_arrived'; colonistId: number; name: string }
   | { type: 'colonist_departed'; colonistId: number; name: string }
+  | { type: 'colonist_turned_away'; colonistId: number; name: string }
   | {
       type: 'drink_ordered';
       colonistId: number;

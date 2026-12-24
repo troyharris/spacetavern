@@ -610,3 +610,128 @@ describe('Phase 2 finite stock and accounting', () => {
     }
   });
 });
+
+describe('runTick — tavern capacity (Phase 3 Contract 2)', () => {
+  function crowd(count: number, presentIds: number[] = []): SimState {
+    const base = freshState();
+    return {
+      ...base,
+      colonists: Array.from({ length: count }, (_, index): SimColonist => {
+        const id = index + 1;
+        const present = presentIds.includes(id);
+        return {
+          id,
+          name: `C${id}`,
+          sociability: 100,
+          present,
+          departsAfterTick: present ? 8 : null,
+          job: 'hauler',
+          traits: [],
+          mood: 0,
+          cash: 100, // not broke, so no early-leave roll disturbs the scripted arrivals draws
+          intoxication: 0,
+          status: 'active' as const,
+          presentTicksToday: [],
+          bioFacts: [],
+        };
+      }),
+    };
+  }
+
+  // Arrival rolls are scripted per colonist (in colonist order); every other draw is 0.5.
+  function scriptedRng(arrivalRolls: number[]): Rng {
+    let n = 0;
+    const positions: Record<string, number> = {};
+    return {
+      next(stream: string) {
+        positions[stream] = (positions[stream] ?? 0) + 1;
+        if (stream !== 'arrivals') return 0.5;
+        const value = positions.arrivals! % 2 === 1 ? arrivalRolls[n++]! : 0.5;
+        return value;
+      },
+      positions: () => ({ ...positions }),
+    };
+  }
+
+  it('admits the lowest roll/p candidates and turns the rest away', () => {
+    const state = crowd(14);
+    // Colonist i rolls (15 - i) / 100, so id 14 has the lowest score and ids 1 and 2 the highest.
+    const rolls = state.colonists.map((c) => (15 - c.id) / 100);
+    const p = arrivalProbability(state.colonists[0]!, state.menu, 0);
+    expect(p).toBeGreaterThan(0.14);
+    const result = runTick(state, { type: 'advance' }, scriptedRng(rolls));
+    const arrived = result.entries
+      .filter((e) => e.type === 'colonist_arrived')
+      .map((e) => (e as { colonistId: number }).colonistId);
+    const turnedAway = result.entries.filter((e) => e.type === 'colonist_turned_away');
+    expect(arrived).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(turnedAway).toEqual([
+      { type: 'colonist_turned_away', colonistId: 1, name: 'C1' },
+      { type: 'colonist_turned_away', colonistId: 2, name: 'C2' },
+    ]);
+    expect(result.state.colonists.filter((c) => c.present)).toHaveLength(12);
+    expect(result.state.colonists[0]!.present).toBe(false);
+  });
+
+  it('counts already-seated colonists against the free seats', () => {
+    const state = crowd(14, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const result = runTick(state, { type: 'advance' }, scriptedRng([0.01, 0.02, 0.03, 0.04]));
+    expect(result.entries.filter((e) => e.type === 'colonist_arrived')).toHaveLength(2);
+    expect(result.entries.filter((e) => e.type === 'colonist_turned_away')).toHaveLength(2);
+    expect(result.state.colonists.filter((c) => c.present)).toHaveLength(12);
+  });
+
+  it('breaks score ties by colonist id', () => {
+    const state = crowd(13);
+    const result = runTick(state, { type: 'advance' }, scriptedRng(Array(13).fill(0.05)));
+    expect(result.entries.filter((e) => e.type === 'colonist_turned_away')).toEqual([
+      { type: 'colonist_turned_away', colonistId: 13, name: 'C13' },
+    ]);
+  });
+
+  it('consumes identical RNG draws whether or not the room is full', () => {
+    const rolls = Array(14).fill(0.05);
+    const full = scriptedRng(rolls);
+    runTick(crowd(14), { type: 'advance' }, full);
+    const uncapped = scriptedRng(rolls);
+    runTick(
+      { ...crowd(14), colonists: crowd(14).colonists.slice(0, 12) },
+      { type: 'advance' },
+      uncapped,
+    );
+    // 14 colonists draw (roll + stay) each; 12 draw the same per colonist.
+    expect(full.positions().arrivals).toBe(28);
+    expect(uncapped.positions().arrivals).toBe(24);
+    expect(full.positions().mood).toBe(12);
+  });
+
+  it('does not turn anyone away at or under capacity', () => {
+    const result = runTick(crowd(12), { type: 'advance' }, scriptedRng(Array(12).fill(0.05)));
+    expect(result.entries.some((e) => e.type === 'colonist_turned_away')).toBe(false);
+    expect(result.state.colonists.every((c) => c.present)).toBe(true);
+  });
+});
+
+describe('menuItemWeight — JOB_ITEM_BONUS', () => {
+  const item = (displayOrder: number): SimMenuItem => ({
+    ...finiteMenu()[displayOrder]!,
+    price: 1,
+  });
+  const weights = (job: string) =>
+    [0, 1, 2].map((order) => menuItemWeight({ ...freshCast()[0]!, job, cash: 100 }, item(order)));
+
+  it.each([
+    ['hauler', [5, 2, 1]],
+    ['welder', [5, 2, 1]],
+    ['driller', [5, 2, 1]],
+    ['mechanic', [5, 2, 1]],
+    ['admin', [3, 2, 3]],
+    ['med-tech', [3, 2, 3]],
+    ['geologist', [3, 2, 3]],
+    ['botanist', [3, 4, 1]],
+    ['comms', [3, 4, 1]],
+    ['unknown', [3, 2, 1]],
+  ])('weights %s', (job, expected) => {
+    expect(weights(job)).toEqual(expected);
+  });
+});

@@ -12,6 +12,17 @@ const departed = (id: number, name: string, tick: number) =>
 const drink = (id: number, name: string, tick: number) =>
   row(tick, { type: 'drink_ordered', colonistId: id, name, item: 'swill', price: 4 });
 
+describe('buildDaySlice — turned away', () => {
+  it('tallies colonist_turned_away into the colonist line', () => {
+    const rows = [
+      row(1, { type: 'colonist_turned_away', colonistId: 3, name: 'Voss' }),
+      row(2, { type: 'colonist_turned_away', colonistId: 3, name: 'Voss' }),
+      arrived(3, 'Voss', 3),
+    ];
+    expect(buildDaySlice(rows, 7)).toBe('Voss: arrived 1×, turned away 2×');
+  });
+});
+
 describe('buildDaySlice', () => {
   it('collapses routine traffic to exactly one tally line per colonist', () => {
     const rows = [
