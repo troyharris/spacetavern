@@ -31,8 +31,10 @@ Open `http://localhost:5173` while developing.
 ## AI setup (required)
 
 Space Tavern is a true AI game. The deterministic simulation owns world state, but narrated beats,
-player-action resolutions, and daily summaries require a configured OpenAI-compatible endpoint.
-The server fails clearly at startup when configuration is missing.
+player-action resolutions, daily summaries, colonist generation, and diary compression require a configured OpenAI-compatible endpoint.
+The server fails clearly at startup when configuration is missing. When upgrading, compare your
+`config.json` against `config.example.json`: new phases may add required tasks, and the server will
+refuse to start until they are present.
 
 1. Copy `config.example.json` to your data directory's `config.json`:
    - macOS: `~/Library/Application Support/space-tavern/config.json`
