@@ -105,6 +105,8 @@ const seedById = (id: string) => {
   return seed;
 };
 
+const FOLLOWUPS = { currentDay: 1, liveFollowupCount: 0 };
+
 describe('narrateBeat — prompt assembly (golden; review diffs before re-blessing)', () => {
   it('produces a stable system and user prompt', async () => {
     const state = fixtureState();
@@ -128,7 +130,7 @@ describe('narrateBeat — prompt assembly (golden; review diffs before re-blessi
       },
     });
 
-    const result = await narrateBeat(client, brief, [1], [1, 2]);
+    const result = await narrateBeat(client, brief, [1], [1, 2], FOLLOWUPS);
     expect(result.outcome).toBe('ok');
     expect(capturedUser).toContain(
       'cheap swill (swill) costs exactly 4 scrip per pour and has exactly 24 units in stock.',
@@ -154,7 +156,7 @@ describe('narrateBeat — terminal failure', () => {
       playerName: 'Riley',
     });
     const client = createFixtureAiClient({});
-    const result = await narrateBeat(client, brief, [1], [1, 2]);
+    const result = await narrateBeat(client, brief, [1], [1, 2], FOLLOWUPS);
     expect(result.outcome).toBe('failed');
     expect('narration' in result).toBe(false);
   });
@@ -183,7 +185,7 @@ describe('resolvePlayerAction — unprompted brief (golden; review diffs before 
       },
     });
     const text = 'I set the good bottle where Okafor can see it.';
-    const result = await resolvePlayerAction(client, brief, text, [1, 2], [1, 2]);
+    const result = await resolvePlayerAction(client, brief, text, [1, 2], [1, 2], FOLLOWUPS);
     expect(result.outcome).toBe('ok');
     expect(capturedUser).toContain(text);
     expect(capturedUser).toContain('Room occupants and valid witness IDs');
@@ -230,7 +232,7 @@ describe('resolvePlayerAction', () => {
         });
       },
     });
-    const result = await resolvePlayerAction(client, brief, 'I shrug.', [1], [1, 2]);
+    const result = await resolvePlayerAction(client, brief, 'I shrug.', [1], [1, 2], FOLLOWUPS);
     expect(result.outcome).toBe('ok');
     if (result.outcome !== 'ok') throw new Error('expected ok');
     expect(result.stance).toBe('played');
@@ -241,7 +243,14 @@ describe('resolvePlayerAction', () => {
 
   it('fails when the response is not valid JSON', async () => {
     const client = createFixtureAiClient({ resolve_player_action: 'not even json' });
-    const result = await resolvePlayerAction(client, brief, 'I buy a round.', [1], [1, 2]);
+    const result = await resolvePlayerAction(
+      client,
+      brief,
+      'I buy a round.',
+      [1],
+      [1, 2],
+      FOLLOWUPS,
+    );
     expect(result.outcome).toBe('failed');
     expect('effects' in result).toBe(false);
   });
@@ -250,7 +259,14 @@ describe('resolvePlayerAction', () => {
     const client = createFixtureAiClient({
       resolve_player_action: JSON.stringify({ narration: 'Fine.', effects: [] }),
     });
-    const result = await resolvePlayerAction(client, brief, 'I buy a round.', [1], [1, 2]);
+    const result = await resolvePlayerAction(
+      client,
+      brief,
+      'I buy a round.',
+      [1],
+      [1, 2],
+      FOLLOWUPS,
+    );
     expect(result.outcome).toBe('failed');
     expect(result.attempts[0]?.outcome).toBe('validate_failed');
     expect(result.attempts[0]?.errorMessage).toMatch(/stance is required/);

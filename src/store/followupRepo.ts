@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3';
 
-// store/ has no game logic (docs/11). Followups are stored and journaled but never scheduled
-// into a beat at slice (plan decision — the scheduler stub ignores this table; docs/07's
-// follow-up-driven arcs land with the full scheduler).
+// store/ has no game logic (docs/11). Follow-ups are stored here; validation clamps them
+// (narrator), the close transaction expires them (`expireThrough`), and the scheduler that consumes
+// them lands in Phase 4 Step 5.
 
 export interface FollowupRow {
   id: number;
@@ -46,12 +46,20 @@ function fromDbRow(row: FollowupDbRow): FollowupRow {
 export function insertFollowup(
   db: Database.Database,
   gameId: number,
-  input: { hint: string; participants: number[]; earliestDay: number; expiresDay: number | null },
+  input: {
+    hint: string;
+    participants: number[];
+    earliestDay: number;
+    expiresDay: number | null;
+    createdDay: number;
+    sourceBeatId: number | null;
+  },
 ): number {
   const result = db
     .prepare(
-      `INSERT INTO followups (game_id, hint, participants_json, earliest_day, expires_day, status)
-       VALUES (?, ?, ?, ?, ?, 'live')`,
+      `INSERT INTO followups
+         (game_id, hint, participants_json, earliest_day, expires_day, status, created_day, source_beat_id)
+       VALUES (?, ?, ?, ?, ?, 'live', ?, ?)`,
     )
     .run(
       gameId,
@@ -59,6 +67,8 @@ export function insertFollowup(
       JSON.stringify(input.participants),
       input.earliestDay,
       input.expiresDay,
+      input.createdDay,
+      input.sourceBeatId,
     );
   return Number(result.lastInsertRowid);
 }
@@ -68,4 +78,39 @@ export function listFollowups(db: Database.Database, gameId: number): FollowupRo
     .prepare('SELECT * FROM followups WHERE game_id = ? ORDER BY id')
     .all(gameId) as FollowupDbRow[];
   return rows.map(fromDbRow);
+}
+
+export function countLive(db: Database.Database, gameId: number): number {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS n FROM followups WHERE game_id = ? AND status = 'live'`)
+    .get(gameId) as { n: number };
+  return row.n;
+}
+
+/** Live follow-ups ordered by id. */
+export function listLive(db: Database.Database, gameId: number): FollowupRow[] {
+  const rows = db
+    .prepare(`SELECT * FROM followups WHERE game_id = ? AND status = 'live' ORDER BY id`)
+    .all(gameId) as FollowupDbRow[];
+  return rows.map(fromDbRow);
+}
+
+/**
+ * Marks every live follow-up with `expires_day < newDay` as expired and returns their ids in id
+ * order (the caller journals `followup_expired`). Rows with a null expiry never expire here;
+ * migration 014 backfilled legacy nulls.
+ */
+export function expireThrough(db: Database.Database, gameId: number, newDay: number): number[] {
+  const ids = (
+    db
+      .prepare(
+        `SELECT id FROM followups
+         WHERE game_id = ? AND status = 'live' AND expires_day IS NOT NULL AND expires_day < ?
+         ORDER BY id`,
+      )
+      .all(gameId, newDay) as { id: number }[]
+  ).map((r) => r.id);
+  const mark = db.prepare(`UPDATE followups SET status = 'expired' WHERE id = ?`);
+  for (const id of ids) mark.run(id);
+  return ids;
 }

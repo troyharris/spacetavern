@@ -27,9 +27,15 @@ import {
   type AcceptedDiaryLine,
   type CompressDiaryRequest,
   type DiaryColonistRef,
+  type OpenThread,
   type RejectedDiaryLine,
 } from './diary.js';
-import { validateAiResponse, type ValidationContext, type ValidationReport } from './validate.js';
+import {
+  validateAiResponse,
+  type FollowupContext,
+  type ValidationContext,
+  type ValidationReport,
+} from './validate.js';
 
 // The three slice AI tasks (docs/09 task table): narrate_beat, resolve_player_action,
 // daily_summary. Each builds {system, user, jsonSchema}, wraps Chunk 2's validator as the ai
@@ -120,6 +126,7 @@ export async function narrateBeat(
   brief: BeatBrief,
   presentColonistIds: number[],
   allColonistIds: number[],
+  followups: FollowupContext,
   menuItemKeys?: string[],
 ): Promise<TaskResult> {
   const system = `${WORLD_BIBLE}\n\nTask: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it.`;
@@ -129,6 +136,8 @@ export async function narrateBeat(
     presentColonistIds,
     allColonistIds,
     participants: brief.participants,
+    currentDay: followups.currentDay,
+    liveFollowupCount: followups.liveFollowupCount,
     ...(menuItemKeys !== undefined ? { menuItemKeys } : {}),
   };
 
@@ -167,6 +176,7 @@ export async function resolvePlayerAction(
   playerText: string,
   presentColonistIds: number[],
   allColonistIds: number[],
+  followups: FollowupContext,
   menuItemKeys?: string[],
 ): Promise<TaskResult> {
   const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely.`;
@@ -176,6 +186,8 @@ export async function resolvePlayerAction(
     presentColonistIds,
     allColonistIds,
     participants: brief.participants,
+    currentDay: followups.currentDay,
+    liveFollowupCount: followups.liveFollowupCount,
     ...(menuItemKeys !== undefined ? { menuItemKeys } : {}),
   };
 
@@ -229,9 +241,10 @@ export async function dailySummary(
   client: AiClient,
   daySlice: string,
   diaryColonists: readonly DiaryColonistRef[] = [],
+  liveFollowups: readonly OpenThread[] = [],
 ): Promise<DailySummaryTaskResult> {
   const system = dailySummarySystemPrompt();
-  const user = dailySummaryUserPrompt(daySlice, diaryColonists);
+  const user = dailySummaryUserPrompt(daySlice, diaryColonists, liveFollowups);
 
   const result = await client.completeTask({
     task: 'daily_summary',

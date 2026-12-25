@@ -73,6 +73,7 @@ async function main(): Promise<void> {
       scenario.playerText ?? '',
       participantIds,
       participantIds,
+      { currentDay: 1, liveFollowupCount: 0 },
     );
 
     const firstAttempt = result.attempts[0];

@@ -107,14 +107,30 @@ export function dailySummarySystemPrompt(): string {
   return `${WORLD_BIBLE}\n\nTask: daily_summary — write a short in-fiction recap of the day below, styled as a page from the tavern-keeper's log. No effects; this task never changes state, only tells what already happened. Also write, for some or all of the listed diary colonists, one private diary line each: first-person-ish, past tense, at most ${DIARY_LINE_MAX_CHARS} characters, in that colonist's own voice, about what that day was like for them. Use only the listed colonist ids, at most one line per colonist; skip anyone who has nothing to say. If no colonists are listed, return an empty diaryLines array.`;
 }
 
+export interface OpenThread {
+  id: number;
+  hint: string;
+  earliestDay: number;
+  expiresDay: number | null;
+}
+
+export const OPEN_THREADS_HEADING =
+  'Open threads (you may foreshadow these; never promise any other recurrence):';
+
 export function dailySummaryUserPrompt(
   daySlice: string,
   diaryColonists: readonly DiaryColonistRef[],
+  liveFollowups: readonly OpenThread[] = [],
 ): string {
   const roster = diaryColonists.length
     ? diaryColonists.map((c) => `- id ${c.id}: ${c.name}`).join('\n')
     : '- (none)';
-  return `Today's journal:\n${daySlice}\n\nDiary colonists (valid colonistId values):\n${roster}`;
+  const base = `Today's journal:\n${daySlice}\n\nDiary colonists (valid colonistId values):\n${roster}`;
+  if (liveFollowups.length === 0) return base;
+  const threads = liveFollowups
+    .map((t) => `- ${t.hint} (not before day ${t.earliestDay})`)
+    .join('\n');
+  return `${base}\n\n${OPEN_THREADS_HEADING}\n${threads}`;
 }
 
 export interface AcceptedDiaryLine {

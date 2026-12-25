@@ -254,6 +254,7 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'diary_compressed':
     case 'beat_created':
     case 'beat_expired':
+    case 'followup_expired':
     case 'ai_task_failed':
     case 'upkeep_paid':
     case 'inventory_adjusted':

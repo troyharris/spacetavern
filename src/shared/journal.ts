@@ -254,6 +254,12 @@ export const followupScheduledPayload = z.object({
   expiresDay: z.number().int().positive().nullable(),
 });
 
+// Bookkeeping (not player-facing): a live follow-up passed its window unconsumed (docs/07).
+export const followupExpiredPayload = z.object({
+  type: z.literal('followup_expired'),
+  followupId: z.number().int(),
+});
+
 // Beat lifecycle + day cycle journal entries (docs/07/08/09, Chunk 5 orchestrator).
 export const beatCreatedPayload = z.object({
   type: z.literal('beat_created'),
@@ -395,6 +401,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   validationClampedPayload,
   memoryAddedPayload,
   followupScheduledPayload,
+  followupExpiredPayload,
   relationshipKindChangedPayload,
   offscreenDaySimulatedPayload,
   beatCreatedPayload,
@@ -443,6 +450,7 @@ export type MemoryAddedPayload = z.infer<typeof memoryAddedPayload>;
 export type OffscreenDaySimulatedPayload = z.infer<typeof offscreenDaySimulatedPayload>;
 export type RelationshipKindChangedPayload = z.infer<typeof relationshipKindChangedPayload>;
 export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
+export type FollowupExpiredPayload = z.infer<typeof followupExpiredPayload>;
 export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
 export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;
 export type CastBatchGeneratedPayload = z.infer<typeof castBatchGeneratedPayload>;

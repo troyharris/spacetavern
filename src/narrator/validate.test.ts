@@ -6,6 +6,8 @@ const ctx: ValidationContext = {
   presentColonistIds: [1, 2],
   allColonistIds: [1, 2, 3],
   participants: [1],
+  currentDay: 5,
+  liveFollowupCount: 0,
 };
 
 function expectOk(raw: string, context = ctx) {
@@ -345,5 +347,93 @@ describe('validateAiResponse — whole-response failures', () => {
     const raw = JSON.stringify({ narration: 'Chaos.', effects });
     const result = expectFailed(raw);
     expect(result.report.failReason).toMatch(/mostly illegal/);
+  });
+});
+
+describe('validateAiResponse — schedule_followup rules (docs/09)', () => {
+  const fu = (over: Record<string, unknown> = {}) => ({
+    type: 'schedule_followup',
+    hint: 'she comes back',
+    participants: [1],
+    earliestDay: 7,
+    expiresDay: 10,
+    ...over,
+  });
+  const run = (effects: unknown[], context = ctx) =>
+    expectOk(JSON.stringify({ narration: 'ok', effects }), context);
+
+  it('passes an in-range follow-up unchanged with no clamps', () => {
+    const r = run([fu()]);
+    expect(r.effects).toEqual([fu()]);
+    expect(r.report.clamps).toEqual([]);
+  });
+
+  it.each([
+    ['earliest below range', { earliestDay: 5, expiresDay: 9 }, 6, 9, ['earliestDay']],
+    ['earliest at lower bound', { earliestDay: 6, expiresDay: 9 }, 6, 9, []],
+    ['earliest at upper bound', { earliestDay: 19, expiresDay: 25 }, 19, 25, []],
+    ['earliest above range', { earliestDay: 20, expiresDay: 22 }, 19, 22, ['earliestDay']],
+    ['expires below earliest', { earliestDay: 8, expiresDay: 7 }, 8, 8, ['expiresDay']],
+    ['expires at earliest', { earliestDay: 8, expiresDay: 8 }, 8, 8, []],
+    ['expires at +14', { earliestDay: 8, expiresDay: 22 }, 8, 22, []],
+    ['expires above +14', { earliestDay: 8, expiresDay: 23 }, 8, 22, ['expiresDay']],
+  ])('%s', (_name, over, earliest, expires, fields) => {
+    const r = run([fu(over)]);
+    expect(r.effects[0]).toMatchObject({ earliestDay: earliest, expiresDay: expires });
+    expect(r.report.clamps.map((c) => c.field)).toEqual(fields);
+  });
+
+  it('defaults a null expiry to earliest + 7 without recording a clamp', () => {
+    const r = run([fu({ earliestDay: 8, expiresDay: null })]);
+    expect(r.effects[0]).toMatchObject({ earliestDay: 8, expiresDay: 15 });
+    expect(r.report.clamps).toEqual([]);
+  });
+
+  it('applies the default after clamping earliest', () => {
+    const r = run([fu({ earliestDay: 99, expiresDay: null })]);
+    expect(r.effects[0]).toMatchObject({ earliestDay: 19, expiresDay: 26 });
+  });
+
+  it.each([
+    ['zero participants', []],
+    ['four participants', [1, 2, 3, 1]],
+    ['four unique', [1, 2, 3, 4]],
+    ['duplicates', [1, 1]],
+    ['player only', [0]],
+    ['unknown colonist', [1, 99]],
+  ])('drops a follow-up with %s', (_name, participants) => {
+    const r = run([fu({ participants }), { type: 'mood_delta', colonistId: 1, amount: 1 }]);
+    expect(r.effects.map((e) => e.type)).toEqual(['mood_delta']);
+    expect(r.report.drops).toHaveLength(1);
+  });
+
+  it('accepts three participants including the keeper', () => {
+    const r = run([fu({ participants: [0, 1, 2] })]);
+    expect(r.effects).toHaveLength(1);
+  });
+
+  it('keeps one follow-up per response', () => {
+    const r = run([fu(), fu({ hint: 'again' }), { type: 'mood_delta', colonistId: 1, amount: 1 }]);
+    expect(r.effects.filter((e) => e.type === 'schedule_followup')).toHaveLength(1);
+    expect(r.report.drops).toEqual([{ effectIndex: 1, reason: 'followup_per_response_cap' }]);
+  });
+
+  it.each([
+    [4, true],
+    [5, false],
+    [6, false],
+  ])('live cap with %i live follow-ups: accepted=%s', (liveFollowupCount, accepted) => {
+    const r = run([fu(), { type: 'mood_delta', colonistId: 1, amount: 1 }], {
+      ...ctx,
+      liveFollowupCount,
+    });
+    expect(r.effects.some((e) => e.type === 'schedule_followup')).toBe(accepted);
+    if (!accepted)
+      expect(r.report.drops).toEqual([{ effectIndex: 0, reason: 'followup_live_cap' }]);
+  });
+
+  it('never applies the envelope followupHint', () => {
+    const r = expectOk(JSON.stringify({ narration: 'ok', effects: [], followupHint: 'later' }));
+    expect(r.effects).toEqual([]);
   });
 });

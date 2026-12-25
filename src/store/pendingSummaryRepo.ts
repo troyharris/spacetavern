@@ -5,10 +5,19 @@ export interface DiaryColonistRef {
   name: string;
 }
 
+export interface LiveFollowupRef {
+  id: number;
+  hint: string;
+  earliestDay: number;
+  expiresDay: number | null;
+}
+
 export interface PendingSummaryRequest {
   daySlice: string;
   /** Colonists eligible for a nightly diary line (docs/09 Contract 6). Old rows read as `[]`. */
   diaryColonists: DiaryColonistRef[];
+  /** Open threads the summary may foreshadow (docs/07). Old rows read as `[]`. */
+  liveFollowups: LiveFollowupRef[];
 }
 
 export interface PendingSummaryRow {
@@ -31,8 +40,17 @@ interface DbRow {
 
 function parseRequest(json: string): PendingSummaryRequest {
   // Rows written before Phase 3 Step 7 have no `diaryColonists`; they read as an empty list.
-  const parsed = JSON.parse(json) as { daySlice: string; diaryColonists?: DiaryColonistRef[] };
-  return { daySlice: parsed.daySlice, diaryColonists: parsed.diaryColonists ?? [] };
+  // Rows written before Phase 4 Step 2 have no `liveFollowups`; they read as an empty list.
+  const parsed = JSON.parse(json) as {
+    daySlice: string;
+    diaryColonists?: DiaryColonistRef[];
+    liveFollowups?: LiveFollowupRef[];
+  };
+  return {
+    daySlice: parsed.daySlice,
+    diaryColonists: parsed.diaryColonists ?? [],
+    liveFollowups: parsed.liveFollowups ?? [],
+  };
 }
 
 function fromDb(row: DbRow): PendingSummaryRow {

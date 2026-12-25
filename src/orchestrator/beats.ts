@@ -23,7 +23,7 @@ import type { SimJournalEntry, SimState } from '../sim/types.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import * as beatRepo from '../store/beatRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
-import { insertFollowup } from '../store/followupRepo.js';
+import { countLive, insertFollowup } from '../store/followupRepo.js';
 import {
   appendJournal,
   getGameStatus,
@@ -102,6 +102,8 @@ function persistAppliedEffects(
         participants: entry.participants,
         earliestDay: entry.earliestDay,
         expiresDay: entry.expiresDay,
+        createdDay: newSnapshot.day,
+        sourceBeatId: beatId,
       });
     }
   }
@@ -278,7 +280,14 @@ export async function runBeatOpening(
   const allIds = snapshot.colonists.map((c) => c.id);
   const menuKeys = snapshot.menu.map((m) => m.key);
 
-  const result = await narrateBeat(aiClient, brief, presentIds, allIds, menuKeys);
+  const result = await narrateBeat(
+    aiClient,
+    brief,
+    presentIds,
+    allIds,
+    { currentDay: snapshot.day, liveFollowupCount: countLive(db, gameId) },
+    menuKeys,
+  );
 
   // Re-read fresh state after the AI call returns (docs/10 discipline), then apply/journal
   // atomically in a follow-up transaction.
@@ -582,6 +591,7 @@ export async function runBeatResolution(
     playerText,
     presentIds,
     allIds,
+    { currentDay: snapshot.day, liveFollowupCount: countLive(db, gameId) },
     menuKeys,
   );
 

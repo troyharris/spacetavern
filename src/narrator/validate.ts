@@ -31,7 +31,19 @@ export interface ValidationContext {
   participants: number[];
   /** Menu item keys; when supplied, inventory_delta on any other item is dropped. */
   menuItemKeys?: string[];
+  /** The current game day; `schedule_followup` days clamp relative to it (docs/09). */
+  currentDay: number;
+  /** Follow-ups currently `live`, before this response (cap `FOLLOWUP_LIVE_CAP`). */
+  liveFollowupCount: number;
 }
+
+export type FollowupContext = Pick<ValidationContext, 'currentDay' | 'liveFollowupCount'>;
+
+export const FOLLOWUP_LIVE_CAP = 5;
+const FOLLOWUP_MAX_PARTICIPANTS = 3;
+const FOLLOWUP_EARLIEST_MAX_AHEAD = 14;
+const FOLLOWUP_DEFAULT_WINDOW = 7;
+const FOLLOWUP_MAX_WINDOW = 14;
 
 export interface ClampRecord {
   effectIndex: number;
@@ -149,6 +161,31 @@ function clampEffectAmount(effect: Effect, effectIndex: number, clamps: ClampRec
     clamps.push({ effectIndex, field: 'amount', from: amount, to: clamped });
   }
   return { ...effect, amount: clamped } as Effect;
+}
+
+/**
+ * docs/09: `earliestDay` clamps to [today+1, today+14]; a null `expiresDay` becomes
+ * earliestDay+7, then clamps to [earliestDay, earliestDay+14]. Only real clamps are recorded.
+ */
+function clampFollowupDays(
+  effect: Extract<Effect, { type: 'schedule_followup' }>,
+  effectIndex: number,
+  currentDay: number,
+  clamps: ClampRecord[],
+): Effect {
+  const earliestDay = Math.min(
+    currentDay + FOLLOWUP_EARLIEST_MAX_AHEAD,
+    Math.max(currentDay + 1, effect.earliestDay),
+  );
+  if (earliestDay !== effect.earliestDay) {
+    clamps.push({ effectIndex, field: 'earliestDay', from: effect.earliestDay, to: earliestDay });
+  }
+  const requested = effect.expiresDay ?? earliestDay + FOLLOWUP_DEFAULT_WINDOW;
+  const expiresDay = Math.min(earliestDay + FOLLOWUP_MAX_WINDOW, Math.max(earliestDay, requested));
+  if (effect.expiresDay !== null && expiresDay !== effect.expiresDay) {
+    clamps.push({ effectIndex, field: 'expiresDay', from: effect.expiresDay, to: expiresDay });
+  }
+  return { ...effect, earliestDay, expiresDay };
 }
 
 /** Field-for-field translation to the sim-owned mirror type (docs/11: narrator imports sim types only). */
@@ -287,6 +324,24 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
       }
       const effect = parsed.data;
 
+      if (effect.type === 'schedule_followup') {
+        const ids = effect.participants;
+        const unique = new Set(ids).size === ids.length;
+        if (
+          ids.length < 1 ||
+          ids.length > FOLLOWUP_MAX_PARTICIPANTS ||
+          !unique ||
+          !ids.some((id) => id !== PLAYER_ID)
+        ) {
+          drops.push({
+            effectIndex: index,
+            reason:
+              'schedule_followup participants must be 1-3 unique ids with at least one colonist',
+          });
+          return;
+        }
+      }
+
       for (const id of mustExistRefs(effect)) {
         if (id === PLAYER_ID) continue;
         if (!ctx.allColonistIds.includes(id)) {
@@ -328,10 +383,28 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
     });
   }
 
+  // Rules: one schedule_followup per response, and the live cap (docs/09, docs/07).
+  let followupKept = false;
+  const afterFollowupRules: { index: number; effect: Effect }[] = [];
+  for (const item of afterRules) {
+    if (item.effect.type === 'schedule_followup') {
+      if (followupKept) {
+        drops.push({ effectIndex: item.index, reason: 'followup_per_response_cap' });
+        continue;
+      }
+      if (ctx.liveFollowupCount >= FOLLOWUP_LIVE_CAP) {
+        drops.push({ effectIndex: item.index, reason: 'followup_live_cap' });
+        continue;
+      }
+      followupKept = true;
+    }
+    afterFollowupRules.push(item);
+  }
+
   // Rule: at most MAX_MEMORIES_PER_COLONIST_PER_RESPONSE add_memory effects per colonist.
   const memoryCountByColonist = new Map<number, number>();
   const afterMemoryCap: { index: number; effect: Effect }[] = [];
-  for (const item of afterRules) {
+  for (const item of afterFollowupRules) {
     if (item.effect.type === 'add_memory') {
       const count = memoryCountByColonist.get(item.effect.colonistId) ?? 0;
       if (count >= MAX_MEMORIES_PER_COLONIST_PER_RESPONSE) {
@@ -354,7 +427,9 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
 
   // Step 4: Clamp — numeric overruns clamp in place, they don't drop the effect.
   const clampedEffects = afterTotalCap.map((item) =>
-    clampEffectAmount(item.effect, item.index, clamps),
+    item.effect.type === 'schedule_followup'
+      ? clampFollowupDays(item.effect, item.index, ctx.currentDay, clamps)
+      : clampEffectAmount(item.effect, item.index, clamps),
   );
 
   // Step 4 continued: a response that is mostly illegal fails outright (docs/09). Requires

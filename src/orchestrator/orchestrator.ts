@@ -9,6 +9,7 @@ import {
   STARTING_TAVERN_REPUTATION,
   TICKS_PER_EVENING,
 } from '../content/tuning.js';
+import { expireThrough, listLive } from '../store/followupRepo.js';
 import { buildDaySlice } from '../narrator/daySlice.js';
 import { diaryEligibleColonists, diaryOverflows, planDiaryCompression } from '../narrator/diary.js';
 import { dailySummary } from '../narrator/tasks.js';
@@ -255,6 +256,15 @@ function loadDaySummaryRequest(
   return {
     daySlice: buildDaySlice(rows, seed),
     diaryColonists: diaryEligibleColonists(rows, colonists),
+    // After the close's expiry pass: the live threads the summary may foreshadow, at most 5.
+    liveFollowups: listLive(db, gameId)
+      .slice(0, 5)
+      .map((f) => ({
+        id: f.id,
+        hint: f.hint,
+        earliestDay: f.earliestDay,
+        expiresDay: f.expiresDay,
+      })),
   };
 }
 
@@ -344,6 +354,7 @@ async function runPendingDaySummary(
     aiClient,
     pending.request.daySlice,
     pending.request.diaryColonists,
+    pending.request.liveFollowups,
   );
   hooks.beforeFinalize?.();
 
@@ -474,6 +485,20 @@ export async function closeDay(
 
   const commit1 = db.transaction(() => {
     expireUnfiredBeat(db, gameId, snapshot.day, snapshot.tick);
+    // Silent follow-up expiry (docs/07): bookkeeping only, atomic with the close.
+    const expiredFollowups = expireThrough(db, gameId, endOfDayResult.state.day);
+    if (expiredFollowups.length > 0) {
+      appendJournal(
+        db,
+        gameId,
+        expiredFollowups.map((followupId) => ({
+          day: snapshot.day,
+          tick: snapshot.tick,
+          type: 'followup_expired',
+          payload: { type: 'followup_expired', followupId },
+        })),
+      );
+    }
     const newSnapshot = mergeStateIntoSnapshot(
       snapshot,
       endOfDayResult.state,
