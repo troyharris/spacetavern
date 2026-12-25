@@ -754,16 +754,7 @@ export function listJournal(db: Database.Database, gameId: number): JournalRow[]
   }));
 }
 
-export function listJournalForDay(
-  db: Database.Database,
-  gameId: number,
-  day: number,
-): JournalRow[] {
-  const rows = db
-    .prepare(
-      'SELECT id, day, tick, type, payload_json FROM journal WHERE game_id = ? AND day = ? ORDER BY id',
-    )
-    .all(gameId, day) as JournalDbRow[];
+function mapJournalRows(rows: JournalDbRow[]): JournalRow[] {
   return rows.map((row) => ({
     id: row.id,
     day: row.day,
@@ -771,6 +762,67 @@ export function listJournalForDay(
     type: row.type,
     payload: JSON.parse(row.payload_json) as unknown,
   }));
+}
+
+function typePlaceholders(types: readonly string[]): string {
+  return types.map(() => '?').join(', ');
+}
+
+export function listJournalForDay(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+  types?: readonly string[],
+): JournalRow[] {
+  const typeClause = types ? ` AND type IN (${typePlaceholders(types)})` : '';
+  const rows = db
+    .prepare(
+      `SELECT id, day, tick, type, payload_json FROM journal WHERE game_id = ? AND day = ?${typeClause} ORDER BY id`,
+    )
+    .all(gameId, day, ...(types ?? [])) as JournalDbRow[];
+  return mapJournalRows(rows);
+}
+
+/** Journal rows of the given types with `day >= minDay`, oldest first (docs/12 bounded payload). */
+export function listJournalSince(
+  db: Database.Database,
+  gameId: number,
+  minDay: number,
+  types: readonly string[],
+): JournalRow[] {
+  const rows = db
+    .prepare(
+      `SELECT id, day, tick, type, payload_json FROM journal WHERE game_id = ? AND day >= ? AND type IN (${typePlaceholders(types)}) ORDER BY id`,
+    )
+    .all(gameId, minDay, ...types) as JournalDbRow[];
+  return mapJournalRows(rows);
+}
+
+/** The latest `day_summary` text for `day`, without scanning the whole journal into memory. */
+export function findDaySummaryText(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+): string | undefined {
+  const row = db
+    .prepare(
+      `SELECT json_extract(payload_json, '$.text') AS text FROM journal
+       WHERE game_id = ? AND type = 'day_summary' AND json_extract(payload_json, '$.day') = ?
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(gameId, day) as { text: string | null } | undefined;
+  return row?.text ?? undefined;
+}
+
+/** Last day each colonist arrived at the tavern, keyed by colonist id (personnel `lastSeenDay`). */
+export function lastArrivalDays(db: Database.Database, gameId: number): Map<number, number> {
+  const rows = db
+    .prepare(
+      `SELECT json_extract(payload_json, '$.colonistId') AS colonist_id, MAX(day) AS day
+       FROM journal WHERE game_id = ? AND type = 'colonist_arrived' GROUP BY colonist_id`,
+    )
+    .all(gameId) as { colonist_id: number; day: number }[];
+  return new Map(rows.map((r) => [r.colonist_id, r.day]));
 }
 
 export interface GameListRow {

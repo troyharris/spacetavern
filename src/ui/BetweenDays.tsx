@@ -166,6 +166,7 @@ export interface BetweenDaysProps {
   onOpenDay: () => void;
   onRetrySummary: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  onOpenPersonnel: () => void;
 }
 
 export function BetweenDays({
@@ -176,6 +177,7 @@ export function BetweenDays({
   onOpenDay,
   onRetrySummary,
   onDirtyChange,
+  onOpenPersonnel,
 }: BetweenDaysProps) {
   const { menu, summary, ledger, game } = data;
   const closedDay = game.day - 1;
@@ -256,6 +258,12 @@ export function BetweenDays({
       )}
 
       <Ledger ledger={ledger} day={closedDay} />
+
+      <p>
+        <button type="button" className="link-button" onClick={onOpenPersonnel}>
+          Review personnel files
+        </button>
+      </p>
 
       {game.status === 'finished' ? (
         <FinishedNotice ending={data.ending} />

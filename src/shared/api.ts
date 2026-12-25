@@ -177,6 +177,40 @@ export const actResponse = z.object({
   pendingBeat: pendingBeatView.nullable(),
 });
 
+export const relationshipKindView = z.enum(['neutral', 'friends', 'rivals']);
+
+/** One personnel file (docs/12, Phase 3 Contract 11). Words only: never cash, mood or affinity
+ * numbers, memories, or diary text. */
+export const personnelColonistView = z
+  .object({
+    id: z.number().int(),
+    name: z.string(),
+    age: z.number().int(),
+    pronouns: z.string(),
+    job: z.string(),
+    traits: z.array(z.string()),
+    status: z.string(),
+    present: z.boolean(),
+    moodWord: z.string(),
+    bioFacts: z.array(z.string()),
+    backstory: z.string(),
+    relationshipToKeeper: z.object({ kind: relationshipKindView, word: z.string() }).strict(),
+    /** The game day the colonist was last in the tavern (today if present); null if never. */
+    lastSeenDay: z.number().int().nullable(),
+    portraitRef: z.null(),
+  })
+  .strict();
+
+export const personnelResponse = z.object({ colonists: z.array(personnelColonistView) }).strict();
+
+/** `GET /journal?day=N` — one day's player-facing lines (Contract 12). */
+export const journalDayQuery = z.object({ day: z.coerce.number().int().min(1) });
+
+export const journalDayResponse = z.object({
+  day: z.number().int(),
+  journal: z.array(journalLineView),
+});
+
 export const beatPollResponse = z.object({ pendingBeat: pendingBeatView.nullable() });
 
 export const respondRequest = z.object({
@@ -234,6 +268,9 @@ export type EndingView = z.infer<typeof endingView>;
 export type GameView = z.infer<typeof gameView>;
 export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;
+export type PersonnelColonistView = z.infer<typeof personnelColonistView>;
+export type PersonnelResponse = z.infer<typeof personnelResponse>;
+export type JournalDayResponse = z.infer<typeof journalDayResponse>;
 export type BeatPollResponse = z.infer<typeof beatPollResponse>;
 export type ActRequest = z.infer<typeof actRequest>;
 export type ActResponse = z.infer<typeof actResponse>;

@@ -649,3 +649,133 @@ button.primary:disabled {
     min-height: 2.75rem;
   }
 }
+
+/* ---------- personnel files + room panel (Phase 3) ---------- */
+
+.room-panel .colonist-name {
+  text-align: left;
+  min-height: 1.5rem;
+}
+
+.room-elsewhere {
+  margin: 0.6rem 0 0;
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+
+.earlier-days {
+  display: block;
+  margin: 0 auto 0.75rem;
+}
+
+.personnel {
+  overflow-y: auto;
+}
+
+.personnel-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #1f6b34;
+  padding-bottom: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.personnel-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #7fffb0;
+}
+
+.personnel-header .link-button {
+  min-height: 2.75rem;
+}
+
+.personnel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.personnel-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  background: none;
+  color: inherit;
+  border: 1px solid #1f6b34;
+  cursor: pointer;
+  text-align: left;
+}
+
+.personnel-row:hover,
+.personnel-row:focus-visible {
+  border-color: #7fffb0;
+}
+
+.personnel-row-meta {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+
+.portrait-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 8rem;
+  height: 10rem;
+  border: 1px dashed #1f6b34;
+  opacity: 0.6;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.personnel-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.personnel-facts dt {
+  opacity: 0.7;
+  text-transform: uppercase;
+  font-size: 0.8em;
+  letter-spacing: 0.06em;
+}
+
+.personnel-facts dd {
+  margin: 0;
+}
+
+.personnel-file h3 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7fffb0;
+}
+
+.personnel-backstory {
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .personnel-facts {
+    grid-template-columns: 1fr;
+  }
+  .personnel-facts dd {
+    margin-bottom: 0.4rem;
+  }
+}

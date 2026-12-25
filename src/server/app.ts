@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
 import { UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
-import { renderGlimpse } from '../content/glimpses.js';
+import { affinityWord, moodWord, renderGlimpse } from '../content/glimpses.js';
 import { renderEnding, renderJournalLine } from '../content/templates.js';
 import {
   describeInsolvency,
@@ -36,6 +36,9 @@ import {
   beatPollResponse,
   errorResponse,
   getGameResponse,
+  journalDayQuery,
+  journalDayResponse,
+  personnelResponse,
   listGamesResponse,
   managementRequest,
   newGameRequest,
@@ -52,7 +55,9 @@ import {
   type EndingView,
   type GameView,
   type GetGameResponse,
+  type JournalDayResponse,
   type JournalLineView,
+  type PersonnelResponse,
   type LedgerView,
   type ListGamesResponse,
   type PendingBeatView,
@@ -61,7 +66,16 @@ import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { getLatestOutcome } from '../store/aiLog.js';
 import { getDailyLedger } from '../store/dailyLedgerRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
-import { getGameStatus, listJournal, loadGame, type GameSnapshot } from '../store/gameRepo.js';
+import {
+  findDaySummaryText,
+  getGameStatus,
+  lastArrivalDays,
+  listJournalForDay,
+  listJournalSince,
+  loadGame,
+  type GameSnapshot,
+} from '../store/gameRepo.js';
+import { PLAYER_ID } from '../shared/constants.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const uiDist = join(__dirname, '../ui');
@@ -96,6 +110,8 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'solvency_restored',
   'bankruptcy_declared',
 ]);
+
+const PLAYER_FACING_TYPE_LIST = [...PLAYER_FACING_JOURNAL_TYPES];
 
 function computeAiStatus(db: Database.Database, gameId: number): AiStatusView {
   const latest = getLatestOutcome(db, gameId);
@@ -169,13 +185,35 @@ function findLatestDaySummary(
 ): DaySummaryView | null {
   if (snapshot.phase !== 'closed') return null;
   const targetDay = snapshot.day - 1;
-  const match = listJournal(db, gameId)
-    .filter(
-      (row) => row.type === 'day_summary' && (row.payload as { day: number }).day === targetDay,
-    )
-    .at(-1);
-  if (!match) return null;
-  return { day: targetDay, text: (match.payload as { text: string }).text };
+  const text = findDaySummaryText(db, gameId, targetDay);
+  return text === undefined ? null : { day: targetDay, text };
+}
+
+function toPersonnelView(db: Database.Database, gameId: number, snapshot: GameSnapshot) {
+  const arrivals = lastArrivalDays(db, gameId);
+  // Only words leave here: no cash, mood/affinity numbers, memories, or diary text (docs/12).
+  return snapshot.colonists.map((c) => {
+    const rel = snapshot.relationships.find((r) => r.sourceId === c.id && r.targetId === PLAYER_ID);
+    return {
+      id: c.id,
+      name: c.name,
+      age: c.age,
+      pronouns: c.pronouns,
+      job: c.job,
+      traits: c.traits,
+      status: c.status,
+      present: c.present,
+      moodWord: moodWord(c.mood),
+      bioFacts: c.bioFacts,
+      backstory: c.backstory,
+      relationshipToKeeper: {
+        kind: rel?.kind ?? ('neutral' as const),
+        word: affinityWord(rel?.affinity ?? 0),
+      },
+      lastSeenDay: c.present ? snapshot.day : (arrivals.get(c.id) ?? null),
+      portraitRef: null,
+    };
+  });
 }
 
 function findClosedLedger(
@@ -313,9 +351,10 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
     const response: GetGameResponse = {
       game: toGameView(snapshot, computeAiStatus(db, gameId)),
       colonists: toColonistViews(snapshot),
-      journal: listJournal(db, gameId)
-        .filter((row) => PLAYER_FACING_JOURNAL_TYPES.has(row.type))
-        .map((row) => toJournalView(row, snapshot.seed)),
+      // Bounded payload (docs/12): today and yesterday only; "Earlier days" fetches the rest.
+      journal: listJournalSince(db, gameId, snapshot.day - 1, PLAYER_FACING_TYPE_LIST).map((row) =>
+        toJournalView(row, snapshot.seed),
+      ),
       pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
       summary: findLatestDaySummary(db, gameId, snapshot),
       menu: describeMenu(snapshot),
@@ -329,6 +368,45 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
       ending: toEndingView(snapshot),
     };
     res.json(getGameResponse.parse(response));
+  });
+
+  app.get('/api/games/:id/personnel', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+    const snapshot = loadGame(db, gameId);
+    if (!snapshot) {
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
+      return;
+    }
+    const response: PersonnelResponse = { colonists: toPersonnelView(db, gameId, snapshot) };
+    res.json(personnelResponse.parse(response));
+  });
+
+  app.get('/api/games/:id/journal', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+    const query = journalDayQuery.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid day' }));
+      return;
+    }
+    const snapshot = loadGame(db, gameId);
+    if (!snapshot) {
+      res.status(404).json(errorResponse.parse({ error: 'game not found' }));
+      return;
+    }
+    const { day } = query.data;
+    if (day > snapshot.day) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid day' }));
+      return;
+    }
+    const response: JournalDayResponse = {
+      day,
+      journal: listJournalForDay(db, gameId, day, PLAYER_FACING_TYPE_LIST).map((row) =>
+        toJournalView(row, snapshot.seed),
+      ),
+    };
+    res.json(journalDayResponse.parse(response));
   });
 
   app.post('/api/games/:id/advance', (req, res) => {

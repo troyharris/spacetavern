@@ -5,7 +5,17 @@ import { createFixtureAiClient } from '../ai/index.js';
 import { openDb } from '../store/db.js';
 import type Database from 'better-sqlite3';
 import { runMigrations } from '../store/migrations/index.js';
-import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
+import {
+  appendJournal,
+  findDaySummaryText,
+  listJournal,
+  loadGame,
+  markGameFinished,
+  saveSnapshot,
+} from '../store/gameRepo.js';
+import { insertMemory } from '../store/memoryRepo.js';
+import { saveDiary } from '../store/diaryRepo.js';
+import { journalDayResponse, personnelResponse } from '../shared/api.js';
 import { GENERATED_CAST_DAILY_UPKEEP, TICKS_PER_EVENING } from '../content/tuning.js';
 import { advanceResponse, getGameResponse } from '../shared/api.js';
 import { fixtureCastBatchResponse } from '../narrator/castFixture.js';
@@ -763,5 +773,191 @@ describe('server routes — cast generation', () => {
   it('rejects malformed ids on the setup routes', async () => {
     expect((await getJson('/api/games/abc/setup')).status).toBe(400);
     expect((await postJson('/api/games/abc/setup/retry')).status).toBe(400);
+  });
+});
+
+describe('server routes — personnel files and the bounded journal', () => {
+  const DIARY_SECRET = 'DIARY-SECRET-quartz';
+  const MEMORY_SECRET = 'MEMORY-SECRET-basalt';
+
+  it('serves words-only personnel files that never leak cash, numbers, memories, or diaries', async () => {
+    const gameId = (await createReadyGame()).body.id as number;
+    const snapshot = loadGame(db, gameId)!;
+    const target = snapshot.colonists[0]!;
+    // Sentinels: a distinctive cash figure, a memory, and a diary entry must never surface.
+    saveSnapshot(db, {
+      ...snapshot,
+      colonists: snapshot.colonists.map((c) =>
+        c.id === target.id ? { ...c, cash: 987654, mood: 73 } : c,
+      ),
+    });
+    insertMemory(db, gameId, {
+      colonistId: target.id,
+      day: 1,
+      text: MEMORY_SECRET,
+      importance: 5,
+      tags: [],
+    });
+    saveDiary(db, gameId, {
+      colonistId: target.id,
+      opening: DIARY_SECRET,
+      entries: [{ day: 1, text: DIARY_SECRET }],
+      compressedThroughDay: 0,
+      updatedDay: 1,
+    });
+
+    const res = await fetch(`${baseUrl}/api/games/${gameId}/personnel`);
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    const parsed = personnelResponse.parse(JSON.parse(raw));
+    expect(parsed.colonists).toHaveLength(snapshot.colonists.length);
+
+    expect(raw).not.toContain(DIARY_SECRET);
+    expect(raw).not.toContain(MEMORY_SECRET);
+    expect(raw).not.toContain('987654');
+    for (const forbidden of ['cash', 'affinity', 'romance', 'memor', 'diary', '"mood"']) {
+      expect(raw.toLowerCase()).not.toContain(forbidden);
+    }
+    const file = parsed.colonists.find((c) => c.id === target.id)!;
+    expect(file).toMatchObject({
+      name: target.name,
+      job: target.job,
+      portraitRef: null,
+      relationshipToKeeper: { kind: 'neutral' },
+    });
+    expect(Object.keys(file).sort()).toEqual(
+      [
+        'age',
+        'backstory',
+        'bioFacts',
+        'id',
+        'job',
+        'lastSeenDay',
+        'moodWord',
+        'name',
+        'portraitRef',
+        'present',
+        'pronouns',
+        'relationshipToKeeper',
+        'status',
+        'traits',
+      ].sort(),
+    );
+    expect(file.moodWord).toBe('in great spirits');
+  });
+
+  it('is read-only, available for a finished game, 404 for an unknown game and 400 for a bad id', async () => {
+    const gameId = (await createReadyGame()).body.id as number;
+    markGameFinished(db, gameId, 'bankruptcy', 1);
+    const finished = await getJson(`/api/games/${gameId}/personnel`);
+    expect(finished.status).toBe(200);
+    expect(finished.body.colonists!.length).toBeGreaterThan(0);
+    expect((await getJson('/api/games/9999/personnel')).status).toBe(404);
+    expect((await getJson('/api/games/abc/personnel')).status).toBe(400);
+    expect((await postJson(`/api/games/${gameId}/personnel`)).status).toBe(404);
+  });
+
+  it('reports lastSeenDay from arrivals, today for the present, and null for the never seen', async () => {
+    const gameId = (await createReadyGame()).body.id as number;
+    const snapshot = loadGame(db, gameId)!;
+    const [a, b] = snapshot.colonists;
+    saveSnapshot(db, {
+      ...snapshot,
+      day: 5,
+      colonists: snapshot.colonists.map((c) => ({ ...c, present: c.id === b!.id })),
+    });
+    appendJournal(db, gameId, [
+      {
+        day: 2,
+        tick: 1,
+        type: 'colonist_arrived',
+        payload: { type: 'colonist_arrived', colonistId: a!.id, name: a!.name },
+      },
+      {
+        day: 4,
+        tick: 1,
+        type: 'colonist_arrived',
+        payload: { type: 'colonist_arrived', colonistId: a!.id, name: a!.name },
+      },
+    ]);
+    const res = await getJson(`/api/games/${gameId}/personnel`);
+    const byId = new Map(
+      (res.body.colonists as unknown as { id: number; lastSeenDay: number | null }[]).map((c) => [
+        c.id,
+        c,
+      ]),
+    );
+    expect(byId.get(a!.id)!.lastSeenDay).toBe(4);
+    expect(byId.get(b!.id)!.lastSeenDay).toBe(5);
+    const never = snapshot.colonists.find((c) => c.id !== a!.id && c.id !== b!.id)!;
+    expect(byId.get(never.id)!.lastSeenDay).toBeNull();
+  });
+
+  async function thirtyDayGame(): Promise<number> {
+    const gameId = (await createReadyGame()).body.id as number;
+    const snapshot = loadGame(db, gameId)!;
+    saveSnapshot(db, { ...snapshot, day: 30 });
+    for (let day = 1; day <= 30; day++) {
+      appendJournal(db, gameId, [
+        { day, tick: 1, type: 'day_opened', payload: { type: 'day_opened', day } },
+        {
+          day,
+          tick: 2,
+          type: 'effect_applied',
+          payload: { type: 'effect_applied', effect: { type: 'noop' } },
+        },
+      ]);
+    }
+    return gameId;
+  }
+
+  it('GET /api/games/:id returns only today and yesterday on a 30-day game, player-facing only', async () => {
+    const gameId = await thirtyDayGame();
+    const started = performance.now();
+    const res = await getJson(`/api/games/${gameId}`);
+    // docs/13 performance ceiling: GET /api/games/:id < 200 ms on day 30.
+    expect(performance.now() - started).toBeLessThan(200);
+    const days = new Set<number>();
+    for (const line of res.body.journal as unknown as { day: number; type: string }[]) {
+      days.add(line.day);
+      expect(line.type).not.toBe('effect_applied');
+    }
+    expect([...days].sort((x, y) => x - y)).toEqual([29, 30]);
+    expect(res.body.journal!.length).toBeLessThan(10);
+    expect(getGameResponse.parse(res.body)).toBeTruthy();
+  });
+
+  it('GET /journal?day=N returns that day only, in order, and rejects out-of-bounds days', async () => {
+    const gameId = await thirtyDayGame();
+    const res = await fetch(`${baseUrl}/api/games/${gameId}/journal?day=7`);
+    expect(res.status).toBe(200);
+    const body = journalDayResponse.parse(await res.json());
+    expect(body.day).toBe(7);
+    expect(body.journal.length).toBeGreaterThan(0);
+    expect(body.journal.every((l) => l.day === 7 && l.type !== 'effect_applied')).toBe(true);
+    const ids = body.journal.map((l) => l.id);
+    expect(ids).toEqual([...ids].sort((x, y) => x - y));
+
+    expect((await getJson(`/api/games/${gameId}/journal?day=30`)).status).toBe(200);
+    for (const bad of ['0', '-1', '31', 'abc', '1.5', '']) {
+      expect((await getJson(`/api/games/${gameId}/journal?day=${bad}`)).status).toBe(400);
+    }
+    expect((await getJson(`/api/games/${gameId}/journal`)).status).toBe(400);
+    expect((await getJson('/api/games/9999/journal?day=1')).status).toBe(404);
+    expect((await getJson('/api/games/abc/journal?day=1')).status).toBe(400);
+  });
+
+  it('findDaySummaryText returns the latest summary for the exact day, or undefined', async () => {
+    const gameId = (await createReadyGame()).body.id as number;
+    const entry = (day: number, text: string) => ({
+      day,
+      tick: 8,
+      type: 'day_summary',
+      payload: { type: 'day_summary', day, text },
+    });
+    appendJournal(db, gameId, [entry(2, 'first'), entry(3, 'other day'), entry(2, 'second')]);
+    expect(findDaySummaryText(db, gameId, 2)).toBe('second');
+    expect(findDaySummaryText(db, gameId, 3)).toBe('other day');
+    expect(findDaySummaryText(db, gameId, 4)).toBeUndefined();
   });
 });

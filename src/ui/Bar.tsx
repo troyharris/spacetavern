@@ -4,6 +4,7 @@ import {
   advanceGame,
   closeDay,
   getGame,
+  getJournalDay,
   openDay,
   passBeat,
   pollBeat,
@@ -13,7 +14,7 @@ import {
   withdrawAction,
 } from './api';
 import { BetweenDays, type PlanLine } from './BetweenDays';
-import type { GetGameResponse } from '../shared/api';
+import type { GetGameResponse, JournalLineView } from '../shared/api';
 import { TICKS_PER_EVENING } from '../shared/constants';
 
 const POLL_INTERVAL_MS = 800;
@@ -31,12 +32,25 @@ function aiStatusLabel(status: GetGameResponse['game']['aiStatus']): string {
   return 'AI: retry needed';
 }
 
-export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) {
+export function Bar({
+  gameId,
+  onExit,
+  onOpenPersonnel,
+}: {
+  gameId: number;
+  onExit: () => void;
+  onOpenPersonnel: (colonistId: number | null) => void;
+}) {
   const [data, setData] = useState<GetGameResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inputText, setInputText] = useState('');
   const [planDirty, setPlanDirty] = useState(false);
+  // "Earlier days" (docs/12): the server sends only today and yesterday; older lines are fetched
+  // a day at a time and kept apart so a refresh never discards them.
+  const [earlier, setEarlier] = useState<JournalLineView[]>([]);
+  const [earlierFloor, setEarlierFloor] = useState<number | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -83,6 +97,24 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
       inputRef.current?.focus();
     }
   }, [data?.pendingBeat?.playerInput, data?.pendingBeat?.status]);
+
+  const windowFloor = data ? Math.max(1, data.game.day - 1) : 1;
+  const floorDay = Math.min(earlierFloor ?? windowFloor, windowFloor);
+
+  async function handleEarlier() {
+    if (loadingEarlier || floorDay <= 1) return;
+    const target = floorDay - 1;
+    setLoadingEarlier(true);
+    try {
+      const res = await getJournalDay(gameId, target);
+      setEarlier((prev) => [...res.journal, ...prev]);
+      setEarlierFloor(target);
+    } catch {
+      setError('Could not fetch earlier days.');
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   async function handleAdvance() {
     if (busy || !data) return;
@@ -270,6 +302,9 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const elsewhere = data ? data.colonists.filter((c) => !c.present).length : 0;
+  const currentIds = new Set(data?.journal.map((l) => l.id));
+
   if (!data) {
     return <div className="tavern-loading">{error ?? 'Connecting to the terminal…'}</div>;
   }
@@ -279,6 +314,9 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
       <header className="tavern-header">
         <button className="link-button" onClick={onExit}>
           ← Games
+        </button>
+        <button className="link-button" onClick={() => onOpenPersonnel(null)}>
+          Personnel files
         </button>
         <span>{data.game.name}</span>
         <span>Day {data.game.day}</span>
@@ -296,7 +334,16 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
       </header>
       <main className="tavern-main">
         <section className="evening-log" aria-label="Evening log">
-          {data.journal.map((line) => (
+          {floorDay > 1 && (
+            <button
+              className="link-button earlier-days"
+              onClick={() => void handleEarlier()}
+              disabled={loadingEarlier}
+            >
+              {loadingEarlier ? 'Retrieving…' : 'Earlier days'}
+            </button>
+          )}
+          {[...earlier.filter((l) => !currentIds.has(l.id)), ...data.journal].map((line) => (
             <p key={line.id} className={`log-line log-line--${line.type}`}>
               {line.text}
             </p>
@@ -307,13 +354,25 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
         <aside className="room-panel" aria-label="Who's here">
           <h2>The Room</h2>
           <ul>
-            {data.colonists.map((c) => (
-              <li key={c.id} className={c.present ? 'present' : 'absent'}>
-                <span className="colonist-name">{c.name}</span>
-                {c.present && <span className="colonist-glimpse"> — {c.glimpse}</span>}
-              </li>
-            ))}
+            {data.colonists
+              .filter((c) => c.present)
+              .map((c) => (
+                <li key={c.id} className="present">
+                  <button
+                    className="link-button colonist-name"
+                    onClick={() => onOpenPersonnel(c.id)}
+                  >
+                    {c.name}
+                  </button>
+                  <span className="colonist-glimpse"> — {c.glimpse}</span>
+                </li>
+              ))}
           </ul>
+          {elsewhere > 0 && (
+            <p className="room-elsewhere">
+              {elsewhere} {elsewhere === 1 ? 'other' : 'others'} elsewhere on the station
+            </p>
+          )}
         </aside>
       </main>
 
@@ -326,6 +385,7 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
           onOpenDay={() => void handleOpenDay()}
           onRetrySummary={() => void handleCloseDay()}
           onDirtyChange={setPlanDirty}
+          onOpenPersonnel={() => onOpenPersonnel(null)}
         />
       )}
 

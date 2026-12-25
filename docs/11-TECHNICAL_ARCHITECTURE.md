@@ -140,3 +140,13 @@ game.day − 1`; `GET /api/games/:id/journal?day=N` returns one day's lines; the
   error leaves the `pending` row as the crash signal. The startup integrity check starts the runner
   only when no daily summary is unfinished (a pending summary starts it itself on completion), and
   only `pending` rows run; `failed` rows wait for the next successful close.
+
+- 2026-12-24 — Phase 3 Step 10 implemented `GET /personnel` and `GET /journal?day=N` and bounded the
+  game payload. `GET /api/games/:id` returns player-facing journal lines with `day ≥ game.day − 1`
+  via `listJournalSince` (type filter in SQL); `/journal?day=N` accepts an integer `1 ≤ N ≤ game.day`
+  (else 400 `invalid day`) and returns that day's player-facing lines. `findLatestDaySummary` now
+  calls `findDaySummaryText` (`json_extract` on `day_summary`, latest id wins). Personnel
+  `lastSeenDay` is derived, with no new column or migration: the game's current day for a present
+  colonist, otherwise the latest `colonist_arrived` journal day (`lastArrivalDays`), else null. The
+  response schema is `.strict()` so a stray cash/mood/affinity/diary field fails the boundary. The
+  shared journal index (`game_id, id`) is sufficient at day 30; no index migration was added.

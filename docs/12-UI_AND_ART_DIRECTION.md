@@ -109,3 +109,13 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
   `role="status"` line, a native `<progress>` bar, a `role="alert"` failure notice with a **Retry
   registration** button (full-width, ≥ 44 px tall below 480 px), and a **Games list** exit. Selecting a
   `[GENERATING]` row in the games list reopens the screen and resumes generation.
+
+- 2026-12-24 — Phase 3 Step 10 implemented the personnel files and bounded log (`src/ui/Personnel.tsx`).
+  Roster rows and the per-colonist file are native buttons (tab order: back, then roster/file);
+  Escape closes to the previous screen; the file view's "← Roster" returns to the list. It opens from
+  the Bar header ("Personnel files"), from the between-days panel ("Review personnel files"), and
+  from any room-panel name. The room panel lists only present colonists with a line "N others
+  elsewhere on the station". The log shows an **Earlier days** button that fetches one earlier day
+  per press and prepends it (kept apart from the polled state so refreshes do not drop it, and
+  de-duplicated by journal id). The Bar/Personnel screen is kept in `sessionStorage`, so a refresh
+  returns to the same screen; the games list, forms and Generating screen are not persisted.

@@ -3,17 +3,21 @@ import {
   advanceResponse,
   beatPollResponse,
   getGameResponse,
+  journalDayResponse,
   listGamesResponse,
   newGameResponse,
+  personnelResponse,
   okResponse,
   setupResponse,
   type ActResponse,
   type AdvanceResponse,
   type BeatPollResponse,
   type GetGameResponse,
+  type JournalDayResponse,
   type ListGamesResponse,
   type NewGameResponse,
   type OkResponse,
+  type PersonnelResponse,
   type SetupResponse,
 } from '../shared/api';
 
@@ -132,4 +136,12 @@ export function getSetup(id: number): Promise<SetupResponse> {
 
 export function retrySetup(id: number): Promise<OkResponse> {
   return postJson(`/api/games/${id}/setup/retry`, {}, okResponse);
+}
+
+export function getPersonnel(id: number): Promise<PersonnelResponse> {
+  return getJson(`/api/games/${id}/personnel`, personnelResponse);
+}
+
+export function getJournalDay(id: number, day: number): Promise<JournalDayResponse> {
+  return getJson(`/api/games/${id}/journal?day=${day}`, journalDayResponse);
 }
