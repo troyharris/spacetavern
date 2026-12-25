@@ -22,6 +22,11 @@ export function getInFlightWork(beatId: number): Promise<void> | undefined {
   return inFlightBeatWork.get(beatId);
 }
 
+/** Test-only: a real process restart has no in-flight beat work; simulates that without exiting. */
+export function forgetInFlightBeatWorkForTests(): void {
+  inFlightBeatWork.clear();
+}
+
 export function getInFlightSummaryWork(db: object, gameId: number): Promise<void> | undefined {
   return inFlightSummaryWork.get(db)?.get(gameId);
 }

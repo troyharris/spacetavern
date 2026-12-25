@@ -1,0 +1,76 @@
+{
+  "description": "Deterministic summary of the Phase 3 30-day colony run (docs/13). Regenerate with UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts and review the diff.",
+  "seeds": {
+    "first": 1,
+    "last": 20,
+    "count": 20
+  },
+  "days": 30,
+  "gates": {
+    "promptBudgets": {
+      "budgetChars": {
+        "narrate_beat": 16000,
+        "resolve_player_action": 16000,
+        "daily_summary": 14000,
+        "generate_colonist": 8000,
+        "compress_diary": 8000
+      },
+      "maxPromptCharsObserved": {
+        "compress_diary": 2924,
+        "daily_summary": 3939,
+        "generate_colonist": 1033,
+        "narrate_beat": 7101,
+        "resolve_player_action": 7161
+      },
+      "violations": 0,
+      "pass": true
+    },
+    "diaryWordCap": {
+      "limitWords": 800,
+      "firstCompressionDay": {
+        "min": 18,
+        "max": 18
+      },
+      "maxWordsFromFirstCompressionOn": 765,
+      "pass": true
+    },
+    "memoryDecay": {
+      "importance5HotOnDay30": true,
+      "importance1HotOnDay8": true,
+      "importance1HotOnDay9": false,
+      "pass": true
+    },
+    "bioFacts": {
+      "cap": 8,
+      "maxObserved": 8,
+      "pass": true
+    },
+    "spotlight": {
+      "consecutiveDayFeaturesSpotlight": 11,
+      "consecutiveDayFeaturesUniformControl": 29,
+      "ratio": 0.379,
+      "requiredRatioAtMost": 0.5,
+      "pass": true
+    },
+    "unpromptedFatigue": {
+      "evening": 5,
+      "actionsSevenAndEightAiCalls": 0,
+      "pass": true
+    },
+    "determinism": {
+      "sameSeedIdenticalJournals": true,
+      "checkedSeed": 1
+    },
+    "seats": {
+      "seats": 12,
+      "maxPresentObserved": 12,
+      "pass": true
+    }
+  },
+  "performanceCeilings": {
+    "advanceMedianMsBelow": 50,
+    "advanceP95MsBelow": 150,
+    "getGameDay30MsBelow": 200,
+    "note": "Timings are asserted by the test but not recorded here: wall-clock values would make this file nondeterministic."
+  }
+}

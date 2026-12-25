@@ -13,10 +13,16 @@ import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
 import { CURRENT_SCHEMA_VERSION, runMigrations } from '../store/migrations/index.js';
 import { findPendingSummary } from '../store/pendingSummaryRepo.js';
 import { getInFlightSummaryWork } from './inFlight.js';
-import { closeDay, openDay, runStartupIntegrityCheck, setManagementPlan } from './orchestrator.js';
+import {
+  advance,
+  closeDay,
+  openDay,
+  runStartupIntegrityCheck,
+  setManagementPlan,
+} from './orchestrator.js';
 import { runTicks } from './testHelpers.js';
 
-// Step 10: both prior-phase fixture databases must migrate to the current schema without losing
+// Step 10 (extended at Phase 3 Step 11 with the schema-10 Phase 2 fixture): every prior-phase fixture database must migrate to the current schema without losing
 // history, RNG positions, or pending AI work, and then play, close, manage, reopen, and finish.
 
 let tmpDir: string;
@@ -214,6 +220,125 @@ describe('Phase 1 fixture (schema 6: mid-evening game + closed/pending-summary g
     runMigrations(db);
     runStartupIntegrityCheck(db, 2, client());
     expect(listJournal(db, 2)).toEqual(journal);
+    db.close();
+  });
+});
+
+describe('Phase 2 fixture (schema 10: mid-evening, pending-summary, and finished games)', () => {
+  it('migrates to the current schema preserving rows, RNG positions, beats, ledgers, and the pending summary', () => {
+    const db = openDb(copyFixture('phase2'));
+    const snapshotOf = (id: number) => ({
+      history: rawHistory(db, id),
+      beats: rawRows(db, 'beats', id),
+      pending: rawRows(db, 'pending_day_summaries', id),
+      ledgers: rawRows(db, 'daily_ledgers', id),
+      menu: rawRows(db, 'menu_items', id),
+      aiLog: rawRows(db, 'ai_log', id),
+    });
+    const before = [snapshotOf(1), snapshotOf(2), snapshotOf(3)];
+    expect((db.prepare('SELECT MAX(version) AS v FROM migrations').get() as { v: number }).v).toBe(
+      10,
+    );
+    expect(before[1]!.pending.some((p) => (p as { status: string }).status === 'pending')).toBe(
+      true,
+    );
+
+    runMigrations(db);
+    expect([snapshotOf(1), snapshotOf(2), snapshotOf(3)]).toEqual(before);
+    for (const id of [1, 2, 3]) {
+      const snap = loadGame(db, id)!;
+      expect(snap.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+      expect(snap.colonists).toHaveLength(5); // legacy starter casts keep working
+      // Schema 11 defaults: nothing Phase 3 has been written yet.
+      expect(snap.colonists.every((c) => c.status === 'active')).toBe(true);
+      expect(snap.colonists.every((c) => c.presentTicksToday.length === 0)).toBe(true);
+      expect(
+        snap.relationships.every((r) => ['neutral', 'friends', 'rivals'].includes(r.kind)),
+      ).toBe(true);
+      expect(snap.tavern.unpromptedActionsToday).toBe(0);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM diaries WHERE game_id = ?').get(id)).toEqual({
+        n: 0,
+      });
+      expect(
+        db.prepare('SELECT COUNT(*) AS n FROM cast_generation_batches WHERE game_id = ?').get(id),
+      ).toEqual({ n: 0 });
+      expect(
+        db
+          .prepare('SELECT COUNT(*) AS n FROM pending_diary_compressions WHERE game_id = ?')
+          .get(id),
+      ).toEqual({ n: 0 });
+    }
+    expect([loadGame(db, 1)!.phase, loadGame(db, 1)!.tick]).toEqual(['evening', 5]);
+    expect(loadGame(db, 2)!.phase).toBe('closed');
+    expect(loadGame(db, 3)!.status).toBe('finished');
+    db.close();
+  });
+
+  it('plays the mid-evening game through close, management, open, reopen, and another day', async () => {
+    const path = copyFixture('phase2');
+    let db = openDb(path);
+    runMigrations(db);
+    const historyBefore = listJournal(db, 1);
+    const ledgersBefore = listDailyLedgers(db, 1).length;
+    await playFullDay(db, 1);
+    expect(listDailyLedgers(db, 1)).toHaveLength(ledgersBefore + 2);
+    const played = loadGame(db, 1)!;
+    const journal = listJournal(db, 1);
+    expect(journal.slice(0, historyBefore.length)).toEqual(historyBefore);
+    // The off-screen step runs for legacy casts too, once per close, and the new journal types
+    // are readable alongside Phase 2 history.
+    expect(journal.filter((r) => r.type === 'offscreen_day_simulated')).toHaveLength(2);
+
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    expect(loadGame(db, 1)).toEqual(played);
+    expect(listJournal(db, 1)).toEqual(journal);
+    db.close();
+  });
+
+  it('resumes the pending summary exactly once, then manages and plays on', async () => {
+    const path = copyFixture('phase2');
+    let db = openDb(path);
+    runMigrations(db);
+    expect(findPendingSummary(db, 2)?.day).toBe(2);
+    const historyBefore = listJournal(db, 2);
+    const ledgersBefore = listDailyLedgers(db, 2).length;
+
+    await playFullDay(db, 2); // startup recovery → manage → open → play → close
+    expect(findPendingSummary(db, 2)).toBeUndefined();
+    const journal = listJournal(db, 2);
+    expect(journal.slice(0, historyBefore.length)).toEqual(historyBefore);
+    expect(journal.filter((r) => r.type === 'day_summary').map((r) => r.day)).toEqual([1, 2, 3]);
+    expect(listDailyLedgers(db, 2)).toHaveLength(ledgersBefore + 1);
+
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    runStartupIntegrityCheck(db, 2, client());
+    expect(listJournal(db, 2)).toEqual(journal);
+    db.close();
+  });
+
+  it('keeps the finished game readable and unplayable across the upgrade and a reopen', () => {
+    const path = copyFixture('phase2');
+    let db = openDb(path);
+    runMigrations(db);
+    const finished = loadGame(db, 3)!;
+    const journal = listJournal(db, 3);
+    expect(finished.status).toBe('finished');
+    expect(finished.finishedReason).toBe('bankruptcy');
+    expect(journal.filter((r) => r.type === 'bankruptcy_declared')).toHaveLength(1);
+    const ai = client();
+    expect(advance(db, 3, ai).ok).toBe(false);
+    expect(openDay(db, 3).ok).toBe(false);
+    expect(setManagementPlan(db, 3, PLAN)).toMatchObject({ ok: false });
+
+    db.close();
+    db = openDb(path);
+    runMigrations(db);
+    expect(loadGame(db, 3)).toEqual(finished);
+    expect(listJournal(db, 3)).toEqual(journal);
     db.close();
   });
 });

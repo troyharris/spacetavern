@@ -69,8 +69,8 @@ A scripted player (random-ish policy + scripted free-text choices from a fixture
   - **Generation:** 20 consecutive seeds roll valid archetype sets and run through fixture
     generation to an active game. The live counterpart (Layer 4) is keeper-run.
 - **Persistence crash tests:** kill/reload mid-tick and mid-pending-beat; assert resumed state (the `10` transaction guarantees, actually exercised).
-- **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day. Both prior-phase fixtures (`phase0.db`, `phase1.db`) also play, close, manage, reopen, and are force-finished (`fixtureCompat.test.ts`).
-- **Crash matrix (Phase 2 Step 10, `crashMatrix.test.ts`):** a state-driven script plays whole economic days; one injected failure per transaction seam (mid-tick sale, plan, open/restock receipt, close/ledger, payday, insolvency start, bankruptcy, summary before/after the AI call), then reopen-and-resume must equal an uninterrupted run, journals stay append-only, and ledgers/receipts/upkeep/wages/endings/summaries each occur at most once.
+- **Migration tests:** open checked-in fixture DBs from prior schema versions; migrate; preserve games/colonists/journal/RNG, verify the per-game version matches the ledger, then play a day. All prior-phase fixtures (`phase0.db`, `phase1.db`, and since Phase 3 Step 11 the schema-10 `phase2.db`) also play, close, manage, reopen, and are force-finished (`fixtureCompat.test.ts`).
+- **Crash matrix (Phase 2 Step 10, extended in Phase 3 Step 11; `crashMatrix.test.ts`):** a state-driven script plays whole economic days; one injected failure per transaction seam (mid-tick sale, plan, open/restock receipt, close/ledger, payday, insolvency start, bankruptcy, summary before/after the AI call), then reopen-and-resume must equal an uninterrupted run, journals stay append-only, and ledgers/receipts/upkeep/wages/endings/summaries each occur at most once.
 
 ## Layer 4 — Live model evals (slow, costs money, run deliberately)
 
@@ -140,3 +140,22 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
   startup resumes only `pending`, old pending rows, diary absent from `GET /api/games/:id`, `/beat`,
   and the games list, diary only in the participant's prompt), and migration 013 in `store.test.ts`.
   Live evals were not run for the daily-summary change.
+- 2026-12-24 — Phase 3 Step 11 implemented the colony run, the crash-matrix additions, and the
+  `phase2.db` corpus entry (all network-free). `orchestrator/colonyRun.test.ts` plays 20 seeds
+  (1–20) for 30 days through the real orchestrator with a deterministic fixture AI
+  (`orchestrator/colonyHarness.ts`: schema-valid, budget-respecting cast batches, summaries with
+  45-word diary lines, compressions, and unprompted resolutions that add three bio facts each) and
+  asserts every gate above, plus the 25-colonist cast, 12-seat bound, append-only journal ids, and
+  at-most-once cast batches/diary entries/compressions/fatigue lines. The uniform-casting control
+  re-plays the same 20 seeds with `castParticipant` called without its spotlight argument (same
+  single scheduler roll). The committed `orchestrator/reports/colony-30-day.json` records
+  per-gate results (never wall-clock values); the test diffs against it and
+  `UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts` re-blesses it deliberately.
+  `crashMatrix.test.ts` gained Phase 3 seams: before/after batch commit, during/after finalize,
+  the summary-with-diaries commit (failure before finalize, after the prepared commit, and a
+  rolled-back success transaction), compression before/after apply, and unprompted create,
+  fatigue-line, resolve-apply, and withdraw (rollbacks proved with SQLite abort triggers; a crash
+  between create and resolve reverts to `awaiting_input` with the counter not refunded). Each
+  injected failure → reopen → resume equals an uninterrupted run. `fixtureCompat.test.ts` runs the
+  schema-10 `phase2.db` (mid-evening, pending-summary, and finished games) to the current schema,
+  plays and closes days, resumes the pending summary once, and reopens.
