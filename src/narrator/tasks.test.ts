@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFixtureAiClient } from '../ai/index.js';
-import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { BEAT_SEEDS, UNPROMPTED_SEED } from '../content/beat-seeds.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
 import type { SimColonist, SimState } from '../sim/types.js';
 import { buildBeatBrief } from './brief.js';
@@ -155,6 +155,52 @@ describe('narrateBeat — terminal failure', () => {
     const result = await narrateBeat(client, brief, [1], [1, 2]);
     expect(result.outcome).toBe('failed');
     expect('narration' in result).toBe(false);
+  });
+});
+
+describe('resolvePlayerAction — unprompted brief (golden; review diffs before re-blessing)', () => {
+  it('produces a stable system and user prompt for a named participant', async () => {
+    const brief = buildBeatBrief({
+      beatId: 7,
+      seed: UNPROMPTED_SEED,
+      state: fixtureState(),
+      participantIds: [1],
+      memoriesByColonist: { 1: [{ text: 'Won big at cards last week.', importance: 4, day: 1 }] },
+      playerName: 'Riley',
+    });
+    expect(brief.class).toBe('unprompted');
+    expect(brief.situation).toBe('The keeper does something unprompted while the room carries on.');
+
+    let capturedSystem = '';
+    let capturedUser = '';
+    const client = createFixtureAiClient({
+      resolve_player_action: (request) => {
+        capturedSystem = request.system;
+        capturedUser = request.user;
+        return JSON.stringify({ narration: 'Okafor notices.', stance: 'played', effects: [] });
+      },
+    });
+    const text = 'I set the good bottle where Okafor can see it.';
+    const result = await resolvePlayerAction(client, brief, text, [1, 2], [1, 2]);
+    expect(result.outcome).toBe('ok');
+    expect(capturedUser).toContain(text);
+    expect(capturedUser).toContain('Room occupants and valid witness IDs');
+    expect(capturedUser).toContain('costs exactly 4 scrip per pour');
+    expect(capturedSystem).toMatchSnapshot();
+    expect(capturedUser).toMatchSnapshot();
+  });
+
+  it('works with no named participants (empty hot context)', () => {
+    const brief = buildBeatBrief({
+      beatId: 8,
+      seed: UNPROMPTED_SEED,
+      state: fixtureState(),
+      participantIds: [],
+      memoriesByColonist: {},
+      playerName: 'Riley',
+    });
+    expect(brief.participants).toEqual([]);
+    expect(brief.roomOccupants.length).toBeGreaterThan(0);
   });
 });
 

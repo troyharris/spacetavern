@@ -1,4 +1,5 @@
 import {
+  actResponse,
   advanceResponse,
   beatPollResponse,
   getGameResponse,
@@ -6,6 +7,7 @@ import {
   newGameResponse,
   okResponse,
   setupResponse,
+  type ActResponse,
   type AdvanceResponse,
   type BeatPollResponse,
   type GetGameResponse,
@@ -91,6 +93,14 @@ export function pollBeat(id: number): Promise<BeatPollResponse> {
 
 export function respondToBeat(id: number, text: string): Promise<OkResponse> {
   return postJson(`/api/games/${id}/respond`, { text }, okResponse);
+}
+
+export function actUnprompted(id: number, text: string): Promise<ActResponse> {
+  return postJson(`/api/games/${id}/act`, { text }, actResponse);
+}
+
+export function withdrawAction(id: number): Promise<OkResponse> {
+  return postJson(`/api/games/${id}/withdraw`, {}, okResponse);
 }
 
 export function retryBeat(id: number): Promise<OkResponse> {

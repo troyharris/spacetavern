@@ -646,7 +646,14 @@ export function runStartupIntegrityCheck(
   if (!findPendingSummary(db, gameId)) startDiaryCompression(db, gameId, aiClient);
 }
 
-export { getPendingBeat, letItPass, resolveBeat, retryBeatNarration } from './beats.js';
+export {
+  actUnprompted,
+  getPendingBeat,
+  letItPass,
+  resolveBeat,
+  retryBeatNarration,
+  withdrawUnprompted,
+} from './beats.js';
 export {
   createGeneratingGame,
   getSetupProgress,

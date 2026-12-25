@@ -74,3 +74,35 @@ export function pickSeed(seeds: BeatSeed[], roll: number): BeatSeed {
   const index = Math.min(Math.floor(roll * seeds.length), seeds.length - 1);
   return seeds[index]!;
 }
+
+/** Most colonists an unprompted action can name (docs/08, Phase 3 Contract 10). */
+export const MAX_UNPROMPTED_PARTICIPANTS = 3;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Present colonists named in an unprompted action's text: case-insensitive whole-word match on
+ * name, ordered by first mention (ties by id), at most three, possibly none. Absent colonists are
+ * never matched.
+ */
+export function matchNamedParticipants(
+  text: string,
+  presentColonists: readonly SimColonist[],
+): SimColonist[] {
+  const hits: { colonist: SimColonist; index: number }[] = [];
+  for (const colonist of presentColonists) {
+    if (colonist.name.trim() === '') continue;
+    const pattern = new RegExp(
+      `(?<![\\p{L}\\p{N}_])${escapeRegExp(colonist.name)}(?![\\p{L}\\p{N}_])`,
+      'iu',
+    );
+    const match = pattern.exec(text);
+    if (match) hits.push({ colonist, index: match.index });
+  }
+  return hits
+    .sort((a, b) => a.index - b.index || a.colonist.id - b.colonist.id)
+    .slice(0, MAX_UNPROMPTED_PARTICIPANTS)
+    .map((h) => h.colonist);
+}

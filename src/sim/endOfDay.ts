@@ -187,6 +187,7 @@ export function runEndOfDay(state: SimState, rng: Rng): EndOfDayResult {
         restockSpendToday: 0,
         otherIncomeToday: 0,
         otherExpenseToday: 0,
+        unpromptedActionsToday: 0,
         insolvencySinceDay: solvency.insolvencySinceDay,
       },
       economy: next.economy,

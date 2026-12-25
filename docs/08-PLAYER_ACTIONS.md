@@ -108,3 +108,19 @@ line }` where `line` comes from an authored `FATIGUE_LINES` pool (≥ 8 lines, `
     something…". No counter or meter is shown. Decision-beat prompting is unchanged.
   - Scheduled beats stay at one per evening in Phase 3 (`07`). Unprompted actions never count as
     spotlight features.
+- 2026-12-24 — Phase 3 Step 9: unprompted actions implemented per the contract above.
+  - `beginUnpromptedAction` (`sim/unprompted.ts`) always advances the counter (a declined or
+    withdrawn action is never refunded); `runEndOfDay` resets it. `actUnprompted`
+    (`orchestrator/beats.ts`) gates in the order `game_finished`, `evening_over` (closed phase or
+    tick 8), `beat_pending`, then commits the counter, beat row, and `player_acted` in one
+    transaction and hands the beat to the existing `runBeatResolution` (no second resolution path).
+    Over the cap, the same transaction journals `unprompted_action_declined`; the line is
+    `cyclePick(FATIGUE_LINES, seed, 'fatigue', day, count − 7)`.
+  - Participants come from `matchNamedParticipants` (`narrator/casting.ts`): whole-word,
+    case-insensitive, present colonists only, ordered by first mention, at most 3. The brief seed is
+    `UNPROMPTED_SEED` (not in `BEAT_SEEDS`, so the scheduler never casts it).
+  - Routes: `POST /api/games/:id/act` (the contract's route) and `POST /api/games/:id/withdraw`
+    (the contract left Withdraw's route open; 409 unless an unprompted beat awaits input).
+    `/pass` on an unprompted beat answers 409 `use_withdraw`. `pendingBeat` gains `unprompted`
+    so the Bar can swap "Let it pass" for **Withdraw**. A failed unprompted resolution retries
+    through the existing `/respond` with the retained text.

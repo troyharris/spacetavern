@@ -106,8 +106,10 @@ interface ApiBody {
   ending?: { reason: string; day: number; text: string } | null;
   ledger?: { day: number } | null;
   colonists?: { id: number; name: string; present: boolean }[];
+  outcome?: string;
   pendingBeat?: {
     beatId: number;
+    unprompted?: boolean;
     status: string;
     prompt: string | null;
     colonistName: string | null;
@@ -614,6 +616,72 @@ describe('server routes — insolvency and finished games', () => {
     const after = await getJson(`/api/games/${gameId}`);
     expect(after.body.journal).toEqual(finished.body.journal);
   }, 10000);
+});
+
+describe('server routes — unprompted actions', () => {
+  it('POST /act validates input, resolves in fiction, and answers 409 outside the evening', async () => {
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+
+    for (const text of ['', '   ', 'x'.repeat(501)]) {
+      expect((await postJson(`/api/games/${gameId}/act`, { text })).status).toBe(400);
+    }
+    expect((await postJson(`/api/games/${gameId}/act`, {})).status).toBe(400);
+
+    const acted = await postJson(`/api/games/${gameId}/act`, { text: '  I polish a glass.  ' });
+    expect(acted.status).toBe(200);
+    expect(acted.body.outcome).toBe('resolving');
+    expect(acted.body.pendingBeat).toMatchObject({ status: 'resolving', unprompted: true });
+    expect(acted.body.journal?.map((l) => l.type)).toEqual(['player_acted']);
+    expect(acted.body.journal![0]!.text).toBe('> I polish a glass.');
+
+    await waitForBeatStatus(gameId, (status) => status === null);
+    const fetched = await getJson(`/api/games/${gameId}`);
+    expect(fetched.body.journal?.some((l) => l.type === 'beat_resolved')).toBe(true);
+
+    // Run the evening out; the scheduled beat, if it fires, is answered so the clock can move.
+    for (let i = 0; i < 20; i++) {
+      const res = await postJson(`/api/games/${gameId}/advance`);
+      if (res.status === 409 && res.body.error === 'beat_pending') {
+        await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
+        await postJson(`/api/games/${gameId}/respond`, { text: 'ok' });
+        await waitForBeatStatus(gameId, (status) => status === null);
+      }
+    }
+    const late = await postJson(`/api/games/${gameId}/act`, { text: 'too late' });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('evening_over');
+  }, 15000);
+
+  it('answers the 7th action with a fatigue line and no beat; withdraw is refused with nothing to withdraw', async () => {
+    const created = await createReadyGame({ playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    for (let i = 1; i <= 6; i++) {
+      const res = await postJson(`/api/games/${gameId}/act`, { text: `Action ${i}.` });
+      expect(res.body.outcome).toBe('resolving');
+      await waitForBeatStatus(gameId, (status) => status === null);
+    }
+    const seventh = await postJson(`/api/games/${gameId}/act`, { text: 'Action 7.' });
+    expect(seventh.status).toBe(200);
+    expect(seventh.body.outcome).toBe('declined');
+    expect(seventh.body.pendingBeat).toBeNull();
+    expect(seventh.body.journal).toHaveLength(1);
+    expect(seventh.body.journal![0]).toMatchObject({ type: 'unprompted_action_declined' });
+    expect(seventh.body.journal![0]!.text.startsWith('> Action 7.\n')).toBe(true);
+
+    expect((await postJson(`/api/games/${gameId}/withdraw`)).status).toBe(409);
+  }, 15000);
+
+  it('a generating game answers 409 game_generating on /act and /withdraw', async () => {
+    failCast = true;
+    const created = await postJson('/api/games', { playerName: 'Riley', backstory: '' });
+    const gameId = created.body.id as number;
+    for (const route of ['act', 'withdraw']) {
+      const res = await postJson(`/api/games/${gameId}/${route}`, { text: 'hi' });
+      expect(res.status, route).toBe(409);
+      expect(res.body.error, route).toBe('game_generating');
+    }
+  });
 });
 
 describe('server routes — cast generation', () => {

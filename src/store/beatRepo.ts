@@ -81,6 +81,39 @@ export function createScheduledBeat(
   return Number(result.lastInsertRowid);
 }
 
+/** An unprompted player action's beat (docs/08): born `resolving` with the input stored. */
+export function createUnpromptedBeat(
+  db: Database.Database,
+  input: {
+    gameId: number;
+    day: number;
+    tick: number;
+    participants: number[];
+    /** Built from the new beat's id, so the stored brief carries its own `beatId`. */
+    brief: (beatId: number) => unknown;
+    playerInput: string;
+  },
+): number {
+  const result = db
+    .prepare(
+      `INSERT INTO beats (game_id, day, tick, seed_id, participants_json, status, player_input)
+       VALUES (?, ?, ?, 'unprompted', ?, 'resolving', ?)`,
+    )
+    .run(
+      input.gameId,
+      input.day,
+      input.tick,
+      JSON.stringify(input.participants),
+      input.playerInput,
+    );
+  const beatId = Number(result.lastInsertRowid);
+  db.prepare('UPDATE beats SET brief_json = ? WHERE id = ?').run(
+    JSON.stringify(input.brief(beatId)),
+    beatId,
+  );
+  return beatId;
+}
+
 /** The room was empty this tick — push the scheduled beat to the next one. */
 export function updateBeatTick(db: Database.Database, beatId: number, tick: number): void {
   db.prepare('UPDATE beats SET tick = ? WHERE id = ?').run(tick, beatId);

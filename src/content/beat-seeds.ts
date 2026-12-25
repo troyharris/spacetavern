@@ -42,3 +42,12 @@ export const BEAT_SEEDS: BeatSeed[] = [
       "A colonist slaps a hand on the bar, loudly unhappy about tonight's prices, loud enough that others look over. It's not really about the money — it's been a long week on the rock — but it needs an answer. Write the complaint landing, and pause there, addressed to the keeper, awaiting their response.",
   },
 ];
+
+/** The brief seed for an unprompted player action (docs/08). Not in `BEAT_SEEDS`: the scheduler
+ * never casts it, and spotlight history ignores it. */
+export const UNPROMPTED_SEED_ID = 'unprompted';
+export const UNPROMPTED_SEED: { id: string; class: 'unprompted'; situation: string } = {
+  id: UNPROMPTED_SEED_ID,
+  class: 'unprompted',
+  situation: 'The keeper does something unprompted while the room carries on.',
+};

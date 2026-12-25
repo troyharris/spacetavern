@@ -1,19 +1,23 @@
 import type { AiClient } from '../ai/client.js';
-import { BEAT_SEEDS } from '../content/beat-seeds.js';
-import { PLAYER_INPUT_MAX_CHARS } from '../content/tuning.js';
+import { cyclePick } from '../content/ambient.js';
+import { BEAT_SEEDS, UNPROMPTED_SEED, UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
+import { FATIGUE_LINES } from '../content/fatigue.js';
+import { PLAYER_INPUT_MAX_CHARS, TICKS_PER_EVENING } from '../content/tuning.js';
 import {
   buildBeatBrief,
   type BeatBrief,
   type DiaryContext,
   type HotMemory,
 } from '../narrator/brief.js';
-import { castParticipant, pickSeed } from '../narrator/casting.js';
+import { castParticipant, matchNamedParticipants, pickSeed } from '../narrator/casting.js';
 import { narrateBeat, resolvePlayerAction } from '../narrator/tasks.js';
 import { isBeatWorkInFlight, trackBeatWork } from './inFlight.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import type Database from 'better-sqlite3';
 import { applyEffects } from '../sim/effects.js';
 import { rankHotMemories } from '../sim/memory.js';
+import { UNPROMPTED_ACTIONS_PER_EVENING } from '../sim/tuning.js';
+import { beginUnpromptedAction } from '../sim/unprompted.js';
 import type { Rng } from '../sim/rng.js';
 import type { SimJournalEntry, SimState } from '../sim/types.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
@@ -424,12 +428,134 @@ export function letItPass(
   gameId: number,
   aiClient: AiClient,
 ): ResolveRequestOutcome {
+  // An unprompted action has no moment to let pass; the keeper withdraws it instead (docs/08).
+  if (beatRepo.findLiveBeat(db, gameId)?.seedId === UNPROMPTED_SEED_ID) {
+    return { ok: false, reason: 'use_withdraw' };
+  }
   const begun = beginResolution(db, gameId, LET_IT_PASS_INPUT);
   if (!begun.ok) return begun;
 
   const work = runBeatResolution(db, gameId, begun.beatId, LET_IT_PASS_INPUT, aiClient);
   trackBeatWork(begun.beatId, work);
   return begun;
+}
+
+export type ActOutcome =
+  | { ok: false; reason: 'game_finished' | 'evening_over' | 'beat_pending' }
+  | {
+      ok: true;
+      outcome: 'resolving';
+      beatId: number;
+      entries: { id: number; day: number; tick: number; payload: JournalPayload }[];
+    }
+  | {
+      ok: true;
+      outcome: 'declined';
+      entries: { id: number; day: number; tick: number; payload: JournalPayload }[];
+    };
+
+/**
+ * An unprompted player action (docs/08, Phase 3 Contract 10). Allowed only in an active game's
+ * evening before the last tick with no live beat. Within the soft cap it creates a beat and reuses
+ * `runBeatResolution`; past it, it journals an authored fatigue line and makes no AI call. The
+ * counter always advances and is persisted in the same transaction. `text` must already be
+ * trimmed and validated (1..PLAYER_INPUT_MAX_CHARS) by the route's schema.
+ */
+export function actUnprompted(
+  db: Database.Database,
+  gameId: number,
+  text: string,
+  aiClient: AiClient,
+): ActOutcome {
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot || snapshot.status !== 'active') return { ok: false, reason: 'game_finished' };
+  if (snapshot.phase !== 'evening' || snapshot.tick >= TICKS_PER_EVENING) {
+    return { ok: false, reason: 'evening_over' };
+  }
+  if (beatRepo.findLiveBeat(db, gameId)) return { ok: false, reason: 'beat_pending' };
+
+  const begun = beginUnpromptedAction(snapshotToSimState(snapshot));
+  const state = begun.state;
+  const at = { day: snapshot.day, tick: snapshot.tick };
+
+  const commit = db.transaction(() => {
+    saveSnapshot(db, mergeStateIntoSnapshot(snapshot, state, snapshot.rngPositions));
+
+    if (!begun.withinCap) {
+      const line = cyclePick(
+        FATIGUE_LINES,
+        snapshot.seed,
+        'fatigue',
+        snapshot.day,
+        state.tavern.unpromptedActionsToday - UNPROMPTED_ACTIONS_PER_EVENING - 1,
+      );
+      const payload = journalPayload.parse({
+        type: 'unprompted_action_declined',
+        text,
+        line,
+      });
+      const [id] = appendJournal(db, gameId, [{ ...at, type: payload.type, payload }]);
+      if (id === undefined) throw new Error('actUnprompted: journal insert returned no id');
+      return { outcome: 'declined' as const, entries: [{ id, ...at, payload }] };
+    }
+
+    const participants = matchNamedParticipants(
+      text,
+      state.colonists.filter((c) => c.present),
+    );
+    const participantIds = participants.map((c) => c.id);
+    const memoriesByColonist = loadHotMemories(db, gameId, participantIds, state.day);
+    const diariesByColonist = loadDiaryContexts(db, gameId, participantIds);
+    const beatId = beatRepo.createUnpromptedBeat(db, {
+      gameId,
+      ...at,
+      participants: participantIds,
+      playerInput: text,
+      brief: (id) =>
+        buildBeatBrief({
+          beatId: id,
+          seed: UNPROMPTED_SEED,
+          state,
+          participantIds,
+          memoriesByColonist,
+          diariesByColonist,
+          playerName: snapshot.player.name,
+        }),
+    });
+    const payload = journalPayload.parse({ type: 'player_acted', beatId, text });
+    const [id] = appendJournal(db, gameId, [{ ...at, type: payload.type, payload }]);
+    if (id === undefined) throw new Error('actUnprompted: journal insert returned no id');
+    return { outcome: 'resolving' as const, beatId, entries: [{ id, ...at, payload }] };
+  });
+  const result = commit();
+
+  if (result.outcome === 'declined') return { ok: true, ...result };
+  const work = runBeatResolution(db, gameId, result.beatId, text, aiClient);
+  trackBeatWork(result.beatId, work);
+  return { ok: true, ...result };
+}
+
+/** Withdraw a failed unprompted action (docs/08): no AI call, the counter is not refunded. */
+export function withdrawUnprompted(db: Database.Database, gameId: number): ResolveRequestOutcome {
+  if (getGameStatus(db, gameId) !== 'active') return { ok: false, reason: 'game is finished' };
+  const beat = beatRepo.findLiveBeat(db, gameId);
+  if (!beat || beat.seedId !== UNPROMPTED_SEED_ID || beat.status !== 'awaiting_input') {
+    return { ok: false, reason: 'no unprompted action is awaiting a retry' };
+  }
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot) return { ok: false, reason: 'game not found' };
+  db.transaction(() => {
+    beatRepo.expireBeat(db, beat.id);
+    appendJournal(db, gameId, [
+      {
+        day: snapshot.day,
+        tick: snapshot.tick,
+        type: 'unprompted_action_withdrawn',
+        payload: { type: 'unprompted_action_withdrawn', beatId: beat.id },
+      },
+    ]);
+  })();
+  return { ok: true, beatId: beat.id };
 }
 
 /** The async resolution work, shared by resolveBeat and letItPass (docs/10 discipline). */

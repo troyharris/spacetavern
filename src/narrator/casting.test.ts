@@ -6,6 +6,7 @@ import { createRng } from '../sim/rng.js';
 import {
   castParticipant,
   eligibleParticipants,
+  matchNamedParticipants,
   pickSeed,
   spotlightWeight,
   weightedPick,
@@ -209,5 +210,39 @@ describe('castParticipant spotlight', () => {
     }
     expect(uniformRepeats).toBeGreaterThan(0);
     expect(weightedRepeats).toBeLessThanOrEqual(uniformRepeats / 2);
+  });
+});
+
+describe('matchNamedParticipants', () => {
+  const okafor = presentColonist(1);
+  const dmitri = presentColonist(2);
+  const reyes = presentColonist(3);
+  const chen = presentColonist(4);
+  const room = [okafor, dmitri, reyes, chen];
+
+  it('matches whole-word names case-insensitively, ordered by first mention', () => {
+    const text = `I slide a glass to ${reyes.name.toUpperCase()}, then tell ${okafor.name.toLowerCase()} to relax.`;
+    expect(matchNamedParticipants(text, room).map((c) => c.id)).toEqual([reyes.id, okafor.id]);
+  });
+
+  it('does not match inside a longer word', () => {
+    expect(matchNamedParticipants(`I thank ${dmitri.name}s and ${dmitri.name}ish`, room)).toEqual(
+      [],
+    );
+    expect(matchNamedParticipants(`I call out "${dmitri.name}!"`, room)).toHaveLength(1);
+  });
+
+  it('caps at three and may return none', () => {
+    const text = `${okafor.name} ${dmitri.name} ${reyes.name} ${chen.name}`;
+    expect(matchNamedParticipants(text, room).map((c) => c.id)).toEqual([
+      okafor.id,
+      dmitri.id,
+      reyes.id,
+    ]);
+    expect(matchNamedParticipants('I wipe down the bar.', room)).toEqual([]);
+  });
+
+  it('ignores colonists who are not in the list (absent colonists are never passed in)', () => {
+    expect(matchNamedParticipants(`Hello ${chen.name}`, [okafor])).toEqual([]);
   });
 });

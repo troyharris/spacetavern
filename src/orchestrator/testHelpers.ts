@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import type { AiClient } from '../ai/client.js';
 import { getInFlightWork } from './inFlight.js';
 import {
+  actUnprompted,
   advance,
   getPendingBeat,
   letItPass,
@@ -30,6 +31,20 @@ export async function advanceAndSettle(
     await settleBeatWork(db, gameId);
   }
   return result;
+}
+
+export async function actUnpromptedAndSettle(
+  db: Database.Database,
+  gameId: number,
+  text: string,
+  aiClient: AiClient,
+): Promise<ReturnType<typeof actUnprompted>> {
+  const outcome = actUnprompted(db, gameId, text, aiClient);
+  if (outcome.ok && outcome.outcome === 'resolving') {
+    const work = getInFlightWork(outcome.beatId);
+    if (work) await work;
+  }
+  return outcome;
 }
 
 export async function letItPassAndSettle(

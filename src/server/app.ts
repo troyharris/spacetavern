@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
+import { UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
 import { renderGlimpse } from '../content/glimpses.js';
 import { renderEnding, renderJournalLine } from '../content/templates.js';
 import {
@@ -11,6 +12,7 @@ import {
   describeNextPayday,
 } from '../orchestrator/economyView.js';
 import {
+  actUnprompted,
   advance,
   closeDay,
   createGeneratingGame,
@@ -25,8 +27,11 @@ import {
   runStartupIntegrityCheck,
   setManagementPlan,
   startCastGeneration,
+  withdrawUnprompted,
 } from '../orchestrator/orchestrator.js';
 import {
+  actRequest,
+  actResponse,
   advanceResponse,
   beatPollResponse,
   errorResponse,
@@ -38,6 +43,7 @@ import {
   okResponse,
   respondRequest,
   setupResponse,
+  type ActResponse,
   type AdvanceResponse,
   type AiStatusView,
   type BeatPollResponse,
@@ -78,6 +84,8 @@ const PLAYER_FACING_JOURNAL_TYPES = new Set<string>([
   'day_completed',
   'beat_opened',
   'player_acted',
+  'unprompted_action_declined',
+  'unprompted_action_withdrawn',
   'beat_resolved',
   'beat_resolution_failed',
   'day_summary',
@@ -150,6 +158,7 @@ function toPendingBeatView(
     prompt: beat.openingNarration,
     colonistName,
     playerInput: beat.playerInput,
+    unprompted: beat.seedId === UNPROMPTED_SEED_ID,
   };
 }
 
@@ -379,6 +388,47 @@ export function createApp(db: Database.Database, aiClient: AiClient): Express {
     }
 
     const result = resolveBeat(db, gameId, parsed.data.text, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    res.json(okResponse.parse({ ok: true }));
+  });
+
+  app.post('/api/games/:id/act', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const parsed = actRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(errorResponse.parse({ error: 'invalid action text' }));
+      return;
+    }
+
+    const result = actUnprompted(db, gameId, parsed.data.text, aiClient);
+    if (!result.ok) {
+      res.status(409).json(errorResponse.parse({ error: result.reason }));
+      return;
+    }
+    const snapshot = loadGame(db, gameId);
+    if (!snapshot) {
+      res.status(500).json(errorResponse.parse({ error: 'game not found after action' }));
+      return;
+    }
+    const response: ActResponse = {
+      outcome: result.outcome,
+      game: toGameView(snapshot, computeAiStatus(db, gameId)),
+      journal: result.entries.map((entry) => toJournalView(entry, snapshot.seed)),
+      pendingBeat: toPendingBeatView(getPendingBeat(db, gameId), snapshot),
+    };
+    res.json(actResponse.parse(response));
+  });
+
+  app.post('/api/games/:id/withdraw', (req, res) => {
+    const gameId = parseGameId(req, res);
+    if (gameId === null) return;
+
+    const result = withdrawUnprompted(db, gameId);
     if (!result.ok) {
       res.status(409).json(errorResponse.parse({ error: result.reason }));
       return;

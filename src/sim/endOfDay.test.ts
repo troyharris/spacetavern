@@ -73,6 +73,12 @@ function stateWith(overrides: Partial<SimState>): SimState {
 }
 
 describe('runEndOfDay', () => {
+  it('resets the unprompted-action counter', () => {
+    const base = stateWith({});
+    const state = stateWith({ tavern: { ...base.tavern, unpromptedActionsToday: 5 } });
+    expect(runEndOfDay(state, createRng(1)).state.tavern.unpromptedActionsToday).toBe(0);
+  });
+
   it('sends every present colonist home and resets intoxication', () => {
     const result = runEndOfDay(stateWith({}), createRng(1));
 

@@ -1,4 +1,3 @@
-import type { BeatSeed } from '../content/beat-seeds.js';
 import { CURRENCY_NAME } from '../content/tuning.js';
 import { PLAYER_ID, PLAYER_INPUT_MAX_CHARS } from '../shared/constants.js';
 import {
@@ -180,7 +179,7 @@ export function renderBeatPrompt(brief: BeatBrief): string {
 
 export function buildBeatBrief(params: {
   beatId: number;
-  seed: BeatSeed;
+  seed: { id: string; class: string; situation: string };
   state: SimState;
   participantIds: number[];
   /** Ranked best-first by effective importance, decayed memories already dropped. */

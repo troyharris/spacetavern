@@ -323,6 +323,19 @@ export const playerActedPayload = z.object({
   text: z.string(),
 });
 
+// Unprompted actions (docs/08, Phase 3 Contract 10), both player-facing. A declined action makes
+// no beat and no AI call; `line` is the authored fatigue line shown to the player.
+export const unpromptedActionDeclinedPayload = z.object({
+  type: z.literal('unprompted_action_declined'),
+  text: z.string(),
+  line: z.string(),
+});
+
+export const unpromptedActionWithdrawnPayload = z.object({
+  type: z.literal('unprompted_action_withdrawn'),
+  beatId: z.number().int(),
+});
+
 export const beatResolvedPayload = z.object({
   type: z.literal('beat_resolved'),
   beatId: z.number().int(),
@@ -393,6 +406,8 @@ export const journalPayload = z.discriminatedUnion('type', [
   diaryCompressedPayload,
   aiTaskFailedPayload,
   playerActedPayload,
+  unpromptedActionDeclinedPayload,
+  unpromptedActionWithdrawnPayload,
   beatResolvedPayload,
   beatExpiredPayload,
   beatResolutionFailedPayload,

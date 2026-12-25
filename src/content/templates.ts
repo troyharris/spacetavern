@@ -223,6 +223,10 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
       return payload.narration;
     case 'player_acted':
       return `> ${payload.text}`;
+    case 'unprompted_action_declined':
+      return `> ${payload.text}\n${payload.line}`;
+    case 'unprompted_action_withdrawn':
+      return 'You let it go, and the evening carries on.';
     case 'beat_resolved':
       return payload.narration;
     case 'beat_resolution_failed':

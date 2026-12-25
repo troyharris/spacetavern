@@ -66,6 +66,8 @@ export const pendingBeatView = z.object({
   colonistName: z.string().nullable(),
   /** Retained after a failed resolution so the player can retry without retyping it. */
   playerInput: z.string().nullable(),
+  /** True for a beat born of an unprompted action: no opening, and "Let it pass" is Withdraw. */
+  unprompted: z.boolean(),
 });
 
 export const daySummaryView = z.object({ day: z.number().int(), text: z.string() });
@@ -162,6 +164,19 @@ export const advanceResponse = z.object({
   pendingBeat: pendingBeatView.nullable(),
 });
 
+export const actRequest = z.object({
+  text: z.string().trim().min(1).max(PLAYER_INPUT_MAX_CHARS),
+});
+
+/** `resolving`: a beat was created and the AI resolution runs in the background (poll /beat).
+ * `declined`: past the soft cap; an authored fatigue line was journaled and no AI call was made. */
+export const actResponse = z.object({
+  outcome: z.enum(['resolving', 'declined']),
+  game: gameView,
+  journal: z.array(journalLineView),
+  pendingBeat: pendingBeatView.nullable(),
+});
+
 export const beatPollResponse = z.object({ pendingBeat: pendingBeatView.nullable() });
 
 export const respondRequest = z.object({
@@ -220,6 +235,8 @@ export type GameView = z.infer<typeof gameView>;
 export type GetGameResponse = z.infer<typeof getGameResponse>;
 export type AdvanceResponse = z.infer<typeof advanceResponse>;
 export type BeatPollResponse = z.infer<typeof beatPollResponse>;
+export type ActRequest = z.infer<typeof actRequest>;
+export type ActResponse = z.infer<typeof actResponse>;
 export type RespondRequest = z.infer<typeof respondRequest>;
 export type ManagementRequest = z.infer<typeof managementRequest>;
 export type SetupResponse = z.infer<typeof setupResponse>;

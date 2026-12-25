@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  actUnprompted,
   advanceGame,
   closeDay,
   getGame,
@@ -9,6 +10,7 @@ import {
   respondToBeat,
   retryBeat,
   saveManagementPlan,
+  withdrawAction,
 } from './api';
 import { BetweenDays, type PlanLine } from './BetweenDays';
 import type { GetGameResponse } from '../shared/api';
@@ -118,6 +120,37 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
     }
   }
 
+  async function handleAct() {
+    const text = inputText.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await actUnprompted(gameId, text);
+      setInputText('');
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not do that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleWithdraw() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await withdrawAction(gameId);
+      setInputText('');
+      await refresh();
+    } catch {
+      setError('Could not withdraw that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRetryBeat() {
     if (busy) return;
     setBusy(true);
@@ -201,6 +234,17 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
   const beatPending = !!data?.pendingBeat;
   const eveningOver =
     !!data && data.game.phase === 'evening' && data.game.tick >= TICKS_PER_EVENING;
+
+  // Unprompted actions (docs/08): typing is open whenever no beat is live during the evening.
+  // No counter or meter is shown; past the soft cap the game answers in fiction.
+  const canAct =
+    !!data &&
+    data.game.status === 'active' &&
+    data.game.phase === 'evening' &&
+    !eveningOver &&
+    !beatPending;
+  const awaitingUnprompted = awaitingInput && !!data?.pendingBeat?.unprompted;
+  const canType = awaitingInput || canAct;
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -289,7 +333,10 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
         <footer className="tavern-footer">
           {error && <div className="error">{error}</div>}
           <div className="input-bar">
-            {awaitingInput && (
+            {awaitingUnprompted && (
+              <div className="input-prompt">&gt; THAT DID NOT RESOLVE — TRY AGAIN OR WITHDRAW</div>
+            )}
+            {awaitingInput && !awaitingUnprompted && (
               <>
                 <div className="input-prompt">
                   &gt; {(data.pendingBeat?.colonistName ?? 'SOMEONE').toUpperCase()} IS WAITING —
@@ -307,30 +354,52 @@ export function Bar({ gameId, onExit }: { gameId: number; onExit: () => void }) 
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && awaitingInput) {
+                if (e.key !== 'Enter') return;
+                if (awaitingInput) {
                   e.preventDefault();
                   void handleRespond();
+                } else if (canAct) {
+                  e.preventDefault();
+                  void handleAct();
                 }
               }}
               maxLength={500}
-              disabled={!awaitingInput || busy}
-              aria-describedby={awaitingInput ? 'response-format-help' : undefined}
+              disabled={!canType || busy}
+              aria-label="Say or do something"
+              aria-describedby={
+                awaitingInput && !awaitingUnprompted ? 'response-format-help' : undefined
+              }
               placeholder={
-                awaitingInput
+                awaitingInput && !awaitingUnprompted
                   ? 'Write your response in plain language…'
-                  : beatInFlight
-                    ? 'The room waits…'
-                    : 'Nothing to say right now.'
+                  : canType
+                    ? 'Say or do something…'
+                    : beatInFlight
+                      ? 'The room waits…'
+                      : 'Nothing to say right now.'
               }
             />
+            {canAct && (
+              <div className="input-bar-actions">
+                <button onClick={() => void handleAct()} disabled={!inputText.trim() || busy}>
+                  Do it
+                </button>
+              </div>
+            )}
             {awaitingInput && (
               <div className="input-bar-actions">
                 <button onClick={() => void handleRespond()} disabled={!inputText.trim() || busy}>
                   Respond
                 </button>
-                <button onClick={() => void handlePass()} disabled={busy}>
-                  Let it pass
-                </button>
+                {awaitingUnprompted ? (
+                  <button onClick={() => void handleWithdraw()} disabled={busy}>
+                    Withdraw
+                  </button>
+                ) : (
+                  <button onClick={() => void handlePass()} disabled={busy}>
+                    Let it pass
+                  </button>
+                )}
               </div>
             )}
             {openingFailed && (

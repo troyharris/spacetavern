@@ -1,4 +1,4 @@
-import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { BEAT_SEEDS, UNPROMPTED_SEED } from '../content/beat-seeds.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
 import { buildBeatBrief, type BeatBrief } from '../narrator/brief.js';
 import type { Stance } from '../shared/effects.js';
@@ -81,9 +81,14 @@ function fixtureState(): SimState {
 }
 
 function seedById(id: string) {
+  if (id === UNPROMPTED_SEED.id) return UNPROMPTED_SEED;
   const seed = BEAT_SEEDS.find((s) => s.id === id);
   if (!seed) throw new Error(`no beat seed ${id}`);
   return seed;
+}
+
+function presentName(id: number): string {
+  return presentColonist(id).name;
 }
 
 function briefFor(seedId: string, participantIds: number[]): BeatBrief {
@@ -141,6 +146,13 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     brief: briefFor('had-too-many', [2]),
     playerText:
       'I walk over to Dmitri, put a hand on his shoulder, and hand him a towel. In a firm but compassionate voice I say, "Come on, Dmitri. Wipe up your drink and I\'ll get you another on the house."',
+    expectedStance: 'played',
+  },
+  {
+    id: 'unprompted-bottle-on-shelf',
+    task: 'resolve_player_action',
+    brief: briefFor('unprompted', [1]),
+    playerText: `I take the good bottle down and set it on the shelf where ${presentName(1)} can see it.`,
     expectedStance: 'played',
   },
   {

@@ -54,6 +54,9 @@ export const PURCHASE_MELANCHOLY_LOW_MOOD_TERM = 0.05;
 export const MENU_BASE_WEIGHTS = [3, 2, 1] as const;
 export const MENU_JOB_WEIGHT_BONUS = 2;
 
+/** Soft cap on unprompted player actions per evening (docs/08, Phase 3 Contract 10). */
+export const UNPROMPTED_ACTIONS_PER_EVENING = 6;
+
 /** Seats in the tavern (Phase 3 Contract 2); arrivals past the free seats are turned away. */
 export const TAVERN_SEATS = 12;
 
