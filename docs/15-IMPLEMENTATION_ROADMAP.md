@@ -1,6 +1,6 @@
 # 15 — Implementation Roadmap
 
-Status: Active v0.5 (Phases 1 and 2 complete; Phase 3 in progress)
+Status: Active v0.6 (Phases 1–3 complete; Phase 4 next)
 
 Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
@@ -30,7 +30,7 @@ Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays,
 
 ## Phase 3 — The colony (full cast + memory)
 
-**Status: In progress — contract accepted 2026-12-08 (Step 0).** Contracts and session boundaries are in `PHASE_3_IMPLEMENTATION_PLAN.md`; implementation proceeds in order (Steps 0–2 done: contract, migration 011, kinds/decay/budgets). One scheduled beat per evening stays; the full scheduler is Phase 4.
+**Status: Complete — 2026-12-24.** Contracts and session boundaries are in `PHASE_3_IMPLEMENTATION_PLAN.md`; the exit evidence is in `playtests/PHASE_3_CLOSEOUT.md` (manual playtest keeper-reported passed; the live 20-cast eval is not yet run and is recorded there as pending). **Phase 4 is next.** One scheduled beat per evening stays; the full scheduler is Phase 4.
 
 Cast generation task (25 colonists, validated), off-screen daily simulation, memory hierarchy in full (memories with decay, diaries, nightly lines, compression background task), personnel files UI, spotlight rotation, unprompted player actions with soft cap.
 

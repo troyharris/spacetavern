@@ -1,6 +1,6 @@
 # Phase 3 Implementation Plan — The Colony
 
-Status: Accepted 2026-12-08 (Step 0 published the contracts; runtime work begins at Step 1)
+Status: Complete 2026-12-24 (closeout in `playtests/PHASE_3_CLOSEOUT.md`)
 Prepared: 2026-12-08
 Predecessor: `PHASE_2_IMPLEMENTATION_PLAN.md` (complete; closeout in `playtests/PHASE_2_CLOSEOUT.md`)
 
