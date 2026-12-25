@@ -77,3 +77,4 @@ If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACT
   `weightedPick`, so no new RNG draw is added. Features are counted from the `beats` table and
   unprompted beats never count. Unprompted actions create a beat with `seed_id = 'unprompted'` and
   brief class `unprompted` (`08`); they are not scheduler output.
+- 2026-12-24 — Phase 3 Step 8: spotlight rotation implemented. `featuredHistory` (`beatRepo.ts`) counts fired non-`unprompted` beats strictly before the casting day (count window: the 7 days before it; last-featured day is all-time); `castParticipant` applies the weights through `weightedPick` using the existing single `'scheduler'` roll, so draw order and RNG positions are unchanged.

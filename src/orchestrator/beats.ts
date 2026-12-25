@@ -187,7 +187,10 @@ export function prepareBeatFiring(
   }
 
   const castRoll = rng.next('scheduler');
-  const participant = castParticipant(seed, presentColonists, castRoll);
+  const participant = castParticipant(seed, presentColonists, castRoll, {
+    day: state.day,
+    featured: beatRepo.featuredHistory(db, gameId, state.day - 7, state.day),
+  });
   if (!participant) {
     return { kind: 'reschedule', beatId: scheduled.id, nextTick: state.tick + 1 };
   }

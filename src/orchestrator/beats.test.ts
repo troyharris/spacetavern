@@ -228,4 +228,32 @@ describe('scheduler', () => {
     expect(prepared.kind).toBe('none');
     expect(beatRepo.getBeat(db, scheduled.id)?.status).toBe('scheduled');
   });
+
+  it('casting history never changes RNG positions: exactly one scheduler draw', () => {
+    const run = (withHistory: boolean) => {
+      const db = openDb(':memory:');
+      runMigrations(db);
+      const gameId = ensureGame(db);
+      const scheduled = beatRepo.findScheduledBeatForDay(db, gameId, 1)!;
+      if (withHistory) {
+        db.prepare(
+          `INSERT INTO beats (game_id, day, tick, seed_id, participants_json, status) VALUES (?, 0, 1, 'x', '[1,2,3]', 'resolved')`,
+        ).run(gameId);
+      }
+      const snapshot = loadGame(db, gameId)!;
+      const base = snapshotToSimState(snapshot);
+      const state = {
+        ...base,
+        day: 1,
+        tick: scheduled.tick!,
+        colonists: base.colonists.map((c) => ({ ...c, present: true })),
+      };
+      const rng = createRng(snapshot.seed, snapshot.rngPositions);
+      const before = rng.positions().scheduler ?? 0;
+      const prepared = prepareBeatFiring(db, gameId, state, rng, 'Riley');
+      return { prepared, drawn: (rng.positions().scheduler ?? 0) - before };
+    };
+    expect(run(false).drawn).toBe(1);
+    expect(run(true).drawn).toBe(1);
+  });
 });

@@ -23,16 +23,51 @@ export function eligibleParticipants(
   return matches.length > 0 ? matches : presentColonists;
 }
 
-/** Returns null when nobody is present at all. */
+/** Spotlight history for one colonist (docs/07, Phase 3 Contract 9). */
+export interface FeaturedStats {
+  lastFeaturedDay: number;
+  featuresInLast7Days: number;
+}
+
+/**
+ * Spotlight weight: `max(0.1, min(1, (day − lastFeaturedDay) / 3)) / (1 + featuresInLast7Days)`.
+ * A never-featured colonist (no stats) has weight 1.
+ */
+export function spotlightWeight(day: number, stats: FeaturedStats | undefined): number {
+  if (!stats) return 1;
+  const recency = Math.max(0.1, Math.min(1, (day - stats.lastFeaturedDay) / 3));
+  return recency / (1 + stats.featuresInLast7Days);
+}
+
+/** Weighted pick from one [0, 1) roll. Equal weights reduce to `floor(roll * n)`. */
+export function weightedPick(weights: number[], roll: number): number {
+  if (weights.length === 0) throw new Error('weightedPick: no weights');
+  const total = weights.reduce((a, b) => a + b, 0);
+  const target = roll * total;
+  let cumulative = 0;
+  for (let i = 0; i < weights.length; i++) {
+    cumulative += weights[i]!;
+    if (target < cumulative) return i;
+  }
+  return weights.length - 1;
+}
+
+/**
+ * Returns null when nobody is present at all. Hints filter first; `featured` (keyed by colonist
+ * id) then down-weights recently featured colonists. Consumes exactly the one supplied roll.
+ */
 export function castParticipant(
   seed: BeatSeed,
   presentColonists: SimColonist[],
   roll: number,
+  spotlight?: { day: number; featured: ReadonlyMap<number, FeaturedStats> },
 ): SimColonist | null {
   const candidates = eligibleParticipants(seed, presentColonists);
   if (candidates.length === 0) return null;
-  const index = Math.min(Math.floor(roll * candidates.length), candidates.length - 1);
-  return candidates[index]!;
+  const weights = candidates.map((c) =>
+    spotlight ? spotlightWeight(spotlight.day, spotlight.featured.get(c.id)) : 1,
+  );
+  return candidates[weightedPick(weights, roll)]!;
 }
 
 export function pickSeed(seeds: BeatSeed[], roll: number): BeatSeed {

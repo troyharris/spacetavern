@@ -186,3 +186,41 @@ export function findLiveBeat(db: Database.Database, gameId: number): BeatRow | u
     .get(gameId) as BeatDbRow | undefined;
   return row ? fromDbRow(row) : undefined;
 }
+
+export interface FeaturedHistoryEntry {
+  lastFeaturedDay: number;
+  featuresInLast7Days: number;
+}
+
+/**
+ * Spotlight history per colonist from fired scheduler beats (participants recorded, not
+ * `unprompted`). `lastFeaturedDay` is all-time; the count covers days `sinceDay` and later
+ * (callers pass `day - 7`) but strictly before `beforeDay`, the day being cast.
+ */
+export function featuredHistory(
+  db: Database.Database,
+  gameId: number,
+  sinceDay: number,
+  beforeDay: number = Number.MAX_SAFE_INTEGER,
+): Map<number, FeaturedHistoryEntry> {
+  const rows = db
+    .prepare(
+      `SELECT CAST(j.value AS INTEGER) AS colonist_id,
+              MAX(b.day) AS last_day,
+              SUM(CASE WHEN b.day >= ? THEN 1 ELSE 0 END) AS recent
+         FROM beats b, json_each(b.participants_json) j
+        WHERE b.game_id = ? AND b.day < ? AND b.seed_id != 'unprompted'
+        GROUP BY colonist_id`,
+    )
+    .all(sinceDay, gameId, beforeDay) as {
+    colonist_id: number;
+    last_day: number;
+    recent: number;
+  }[];
+  return new Map(
+    rows.map((r) => [
+      r.colonist_id,
+      { lastFeaturedDay: r.last_day, featuresInLast7Days: r.recent },
+    ]),
+  );
+}
