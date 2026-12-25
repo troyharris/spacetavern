@@ -18,6 +18,7 @@ function foundationSnapshot(): GameSnapshot {
     colonists: [],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 173,
       reputation: 4,
       revenueToday: 12,
@@ -44,6 +45,7 @@ function foundationSnapshot(): GameSnapshot {
       },
     ],
     economy: {
+      colonyEventHistory: [],
       wageIndex: 0.9,
       supplyCostIndex: 1.2,
       activeShoves: [
@@ -74,7 +76,12 @@ describe('stateMapping economy foundation', () => {
     const state = snapshotToSimState(snapshot);
     state.tavern = { ...state.tavern, openingCash: 170, costOfGoodsToday: 9 };
     state.menu[0] = { ...state.menu[0]!, stock: 11, pendingRestock: 0 };
-    state.economy = { wageIndex: 1.1, supplyCostIndex: 0.8, activeShoves: [] };
+    state.economy = {
+      colonyEventHistory: [],
+      wageIndex: 1.1,
+      supplyCostIndex: 0.8,
+      activeShoves: [],
+    };
 
     const merged = mergeStateIntoSnapshot(snapshot, state, { arrivals: 5 });
 
@@ -83,6 +90,45 @@ describe('stateMapping economy foundation', () => {
     expect(merged.economy).toEqual(state.economy);
     expect(merged.player).toEqual(snapshot.player);
     expect(merged.rngPositions).toEqual({ arrivals: 5 });
+  });
+
+  it('round-trips the Phase 4 foundation fields without sharing mutable rows', () => {
+    const base = foundationSnapshot();
+    const snapshot: GameSnapshot = {
+      ...base,
+      tavern: { ...base.tavern, beatBudgetToday: 4 },
+      economy: {
+        ...base.economy,
+        colonyEventHistory: [{ day: 5, eventId: 'supply-ship-delayed' }],
+      },
+      relationships: [
+        {
+          sourceId: 1,
+          targetId: 2,
+          affinity: 55,
+          romance: 40,
+          note: null,
+          kind: 'friends',
+          kindSinceDay: 6,
+        },
+      ],
+    };
+
+    const state = snapshotToSimState(snapshot);
+    expect(state.tavern.beatBudgetToday).toBe(4);
+    expect(state.economy.colonyEventHistory).toEqual([{ day: 5, eventId: 'supply-ship-delayed' }]);
+    expect(state.relationships[0]?.kindSinceDay).toBe(6);
+
+    state.economy.colonyEventHistory[0]!.day = 99;
+    expect(snapshot.economy.colonyEventHistory[0]?.day).toBe(5);
+
+    const merged = mergeStateIntoSnapshot(snapshot, state, {});
+    expect(merged.tavern.beatBudgetToday).toBe(4);
+    expect(merged.economy.colonyEventHistory).toEqual([
+      { day: 99, eventId: 'supply-ship-delayed' },
+    ]);
+    expect(merged.relationships[0]?.kindSinceDay).toBe(6);
+    expect(snapshot.economy.colonyEventHistory[0]?.day).toBe(5);
   });
 
   it('round-trips the Phase 3 foundation fields and copies presentTicksToday', () => {
@@ -111,8 +157,24 @@ describe('stateMapping economy foundation', () => {
         },
       ],
       relationships: [
-        { sourceId: 1, targetId: 0, affinity: 45, romance: 0, note: null, kind: 'friends' },
-        { sourceId: 1, targetId: 2, affinity: -50, romance: 0, note: 'bad blood', kind: 'rivals' },
+        {
+          kindSinceDay: 0,
+          sourceId: 1,
+          targetId: 0,
+          affinity: 45,
+          romance: 0,
+          note: null,
+          kind: 'friends',
+        },
+        {
+          kindSinceDay: 0,
+          sourceId: 1,
+          targetId: 2,
+          affinity: -50,
+          romance: 0,
+          note: 'bad blood',
+          kind: 'rivals',
+        },
       ],
     };
     snapshot.tavern = { ...snapshot.tavern, unpromptedActionsToday: 3 };

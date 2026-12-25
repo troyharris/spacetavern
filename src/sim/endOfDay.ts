@@ -190,7 +190,7 @@ export function runEndOfDay(state: SimState, rng: Rng): EndOfDayResult {
         unpromptedActionsToday: 0,
         insolvencySinceDay: solvency.insolvencySinceDay,
       },
-      economy: next.economy,
+      economy: { ...next.economy, colonyEventHistory: state.economy.colonyEventHistory },
     },
     entries: [
       ...departureEntries,

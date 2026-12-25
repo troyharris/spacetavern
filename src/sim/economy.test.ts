@@ -41,6 +41,7 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
     colonists: [colonist(1, 18), colonist(2, 17), colonist(3, undefined)],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 100,
       reputation: 0,
       revenueToday: 0,
@@ -66,7 +67,7 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
         pendingRestock: 5,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
     ...overrides,
   };
 }
@@ -152,6 +153,7 @@ describe('end-of-day paydays', () => {
     const economy = {
       wageIndex: 0.7,
       supplyCostIndex: 1,
+      colonyEventHistory: [],
       activeShoves: [shove({ id: 'w', index: 'wage', amount: -0.3, startDay: 7, decayDays: 10 })],
     };
     const result = runEndOfDay(baseState({ day: 7, economy }), createRng(1));
@@ -274,10 +276,20 @@ describe('next-day update ordering', () => {
   it('journals expiry and returns to exactly 1.0', () => {
     const state = baseState({
       day: 24,
-      economy: { wageIndex: 1, supplyCostIndex: 1.03, activeShoves: [shove({ startDay: 15 })] },
+      economy: {
+        colonyEventHistory: [],
+        wageIndex: 1,
+        supplyCostIndex: 1.03,
+        activeShoves: [shove({ startDay: 15 })],
+      },
     });
     const closed = runEndOfDay(state, createRng(1));
-    expect(closed.state.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
+    expect(closed.state.economy).toEqual({
+      wageIndex: 1,
+      supplyCostIndex: 1,
+      activeShoves: [],
+      colonyEventHistory: [],
+    });
     expect(closed.entries).toContainEqual({
       type: 'economy_indices_updated',
       day: 25,
@@ -295,7 +307,12 @@ describe('next-day update ordering', () => {
   it('is deterministic', () => {
     const state = baseState({
       day: 14,
-      economy: { wageIndex: 0.8, supplyCostIndex: 1.2, activeShoves: [shove({ startDay: 10 })] },
+      economy: {
+        colonyEventHistory: [],
+        wageIndex: 0.8,
+        supplyCostIndex: 1.2,
+        activeShoves: [shove({ startDay: 10 })],
+      },
     });
     expect(runEndOfDay(state, createRng(1))).toEqual(runEndOfDay(state, createRng(1)));
   });
@@ -316,7 +333,12 @@ describe('supply index drives restock quotes and receipt', () => {
     const state = baseState({
       day: 15,
       phase: 'closed',
-      economy: { wageIndex: 1, supplyCostIndex: 1.3, activeShoves: [shove({ startDay: 15 })] },
+      economy: {
+        colonyEventHistory: [],
+        wageIndex: 1,
+        supplyCostIndex: 1.3,
+        activeShoves: [shove({ startDay: 15 })],
+      },
     });
     const opened = openManagedDay(state);
     if (!opened.ok) throw new Error(opened.reason);

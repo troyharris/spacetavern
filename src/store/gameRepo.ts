@@ -51,6 +51,8 @@ export interface RelationshipRow {
   romance: number;
   note: string | null;
   kind: RelationshipKind;
+  /** Day the current kind began (docs/05); 0 for legacy rows. */
+  kindSinceDay: number;
 }
 
 export interface TavernRow {
@@ -66,6 +68,8 @@ export interface TavernRow {
   upkeep: number;
   insolvencySinceDay: number | null;
   unpromptedActionsToday: number;
+  /** The evening's drawn beat budget (docs/07); 3 for legacy rows. */
+  beatBudgetToday: number;
 }
 
 export interface MenuItemRow {
@@ -87,10 +91,17 @@ export interface EconomyShoveRow {
   decayDays: number;
 }
 
+export interface ColonyEventHistoryRow {
+  day: number;
+  eventId: string;
+}
+
 export interface EconomyRow {
   wageIndex: number;
   supplyCostIndex: number;
   activeShoves: EconomyShoveRow[];
+  /** The last colony events rolled (docs/03); empty for legacy rows. */
+  colonyEventHistory: ColonyEventHistoryRow[];
 }
 
 export interface PlayerRow {
@@ -169,6 +180,7 @@ interface RelationshipDbRow {
   romance: number;
   note: string | null;
   kind: string;
+  kind_since_day: number;
 }
 
 interface TavernDbRow {
@@ -184,6 +196,7 @@ interface TavernDbRow {
   upkeep: number;
   insolvency_since_day: number | null;
   unprompted_actions_today: number;
+  beat_budget_today: number;
 }
 
 interface MenuItemDbRow {
@@ -201,6 +214,7 @@ interface EconomyDbRow {
   wage_index: number;
   supply_cost_index: number;
   active_shoves_json: string;
+  colony_event_history_json: string;
 }
 
 interface PlayerDbRow {
@@ -254,7 +268,7 @@ export interface WorldRowsInput {
     stock: number | null;
     pendingRestock?: number;
   }[];
-  economy?: EconomyRow;
+  economy?: Omit<EconomyRow, 'colonyEventHistory'>;
 }
 
 /** Inserts the colonist, tavern, menu, and economy rows for an existing game. Shared by
@@ -415,7 +429,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
 
   const relationshipRows = db
     .prepare(
-      'SELECT source_id, target_id, affinity, romance, note, kind FROM relationships WHERE game_id = ?',
+      'SELECT source_id, target_id, affinity, romance, note, kind, kind_since_day FROM relationships WHERE game_id = ?',
     )
     .all(gameId) as RelationshipDbRow[];
 
@@ -423,7 +437,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
     .prepare(
       `SELECT cash, reputation, revenue_today, drinks_today, opening_cash, cost_of_goods_today,
               restock_spend_today, other_income_today, other_expense_today, upkeep,
-              insolvency_since_day, unprompted_actions_today
+              insolvency_since_day, unprompted_actions_today, beat_budget_today
        FROM tavern WHERE game_id = ?`,
     )
     .get(gameId) as TavernDbRow | undefined;
@@ -439,7 +453,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
 
   const economyRow = db
     .prepare(
-      `SELECT wage_index, supply_cost_index, active_shoves_json
+      `SELECT wage_index, supply_cost_index, active_shoves_json, colony_event_history_json
        FROM economy WHERE game_id = ?`,
     )
     .get(gameId) as EconomyDbRow | undefined;
@@ -492,6 +506,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       romance: row.romance,
       note: row.note,
       kind: parseRelationshipKind(row.kind, row.source_id, row.target_id, gameRow.id),
+      kindSinceDay: row.kind_since_day,
     })),
     tavern: {
       cash: tavernRow.cash,
@@ -506,6 +521,7 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       upkeep: tavernRow.upkeep,
       insolvencySinceDay: tavernRow.insolvency_since_day,
       unpromptedActionsToday: tavernRow.unprompted_actions_today,
+      beatBudgetToday: tavernRow.beat_budget_today,
     },
     menu: menuRows.map((row) => ({
       key: row.item_key,
@@ -521,6 +537,9 @@ export function loadGame(db: Database.Database, gameId: number): GameSnapshot | 
       wageIndex: economyRow.wage_index,
       supplyCostIndex: economyRow.supply_cost_index,
       activeShoves: JSON.parse(economyRow.active_shoves_json) as EconomyShoveRow[],
+      colonyEventHistory: JSON.parse(
+        economyRow.colony_event_history_json,
+      ) as ColonyEventHistoryRow[],
     },
     player: { name: playerRow.name, backstory: playerRow.backstory },
   };
@@ -635,7 +654,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
      SET cash = ?, reputation = ?, revenue_today = ?, drinks_today = ?, opening_cash = ?,
          cost_of_goods_today = ?, restock_spend_today = ?, other_income_today = ?,
          other_expense_today = ?, upkeep = ?, insolvency_since_day = ?,
-         unprompted_actions_today = ?
+         unprompted_actions_today = ?, beat_budget_today = ?
      WHERE game_id = ?`,
   ).run(
     snapshot.tavern.cash,
@@ -650,6 +669,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
     snapshot.tavern.upkeep,
     snapshot.tavern.insolvencySinceDay,
     snapshot.tavern.unpromptedActionsToday,
+    snapshot.tavern.beatBudgetToday,
     snapshot.id,
   );
 
@@ -675,23 +695,26 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
 
   db.prepare(
     `UPDATE economy
-     SET wage_index = ?, supply_cost_index = ?, active_shoves_json = ?
+     SET wage_index = ?, supply_cost_index = ?, active_shoves_json = ?,
+         colony_event_history_json = ?
      WHERE game_id = ?`,
   ).run(
     snapshot.economy.wageIndex,
     snapshot.economy.supplyCostIndex,
     JSON.stringify(snapshot.economy.activeShoves),
+    JSON.stringify(snapshot.economy.colonyEventHistory),
     snapshot.id,
   );
 
   // Relationships are sparse (docs/10) — upsert whatever edges the snapshot carries. Empty at
   // slice-Chunk-1 (no effects wired yet); the reducer (Chunk 2) is what starts populating this.
   const upsertRelationship = db.prepare(
-    `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note, kind)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO relationships
+       (game_id, source_id, target_id, affinity, romance, note, kind, kind_since_day)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (game_id, source_id, target_id)
      DO UPDATE SET affinity = excluded.affinity, romance = excluded.romance, note = excluded.note,
-                   kind = excluded.kind`,
+                   kind = excluded.kind, kind_since_day = excluded.kind_since_day`,
   );
   for (const rel of snapshot.relationships) {
     upsertRelationship.run(
@@ -702,6 +725,7 @@ export function saveSnapshot(db: Database.Database, snapshot: GameSnapshot): voi
       rel.romance,
       rel.note,
       rel.kind,
+      rel.kindSinceDay,
     );
   }
 }

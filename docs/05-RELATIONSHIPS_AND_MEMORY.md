@@ -60,7 +60,7 @@ The narrator only ever sees hot (+ sometimes warm) context, so contradictions wi
 
 ## Unresolved
 
-- None for the Phase 3 scope (see Resolved). Romance, `lovers`/`partners`/`married`/`estranged`/`family` kinds, and `notes` remain Phase 4+.
+- None for the Phase 3–4 scope (see Resolved). `married`/`family` kinds and `notes` remain post-MVP or later.
 - 2026-12-08 — Phase 3 Step 0 (contracts in `PHASE_3_IMPLEMENTATION_PLAN.md`):
   - **Kinds (resolves symmetry).** Phase 3 produces only `neutral`, `friends`, `rivals`, via pure
     `deriveKind` in `sim/relationships.ts`. Colonist↔colonist kinds are symmetric: `friends` when
@@ -96,3 +96,25 @@ never quote):`. Personnel files show bio facts and relationship words only.
     three of that colonist's own edges to _present_ colonists, by |affinity| desc then target id
     (zero-affinity edges skipped). Memories show _effective_ importance. The orchestrator
     (`loadHotMemories`) ranks the store's bounded candidate set with `sim/memory.ts`.
+- 2026-12-25 — Phase 4 Step 0 accepted romance and kinds v2 (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 5):
+  - **Kinds.** `SimRelationshipKind` becomes `neutral | friends | rivals | lovers | partners |
+estranged`; `married` and `family` stay reserved and are never produced. Each relationship carries
+    `kindSinceDay`, set to the current day on every kind change. Keeper↔colonist and colonist↔colonist
+    pairs both reach `lovers` and `partners`, and a pair can become `estranged`. Each person has at most
+    one lover or partner at a time. Marriage stays out.
+  - **`relationship_step { source, target, step }`** (`effects/v2`, `09`) is the only way to start or
+    end a romance. Steps: `become_lovers` (from `neutral`, `friends`, `estranged`; every governing edge
+    needs romance ≥ 50 and affinity ≥ 30; neither person already lovers/partners with someone else),
+    `become_partners` (from `lovers`; ≥ 7 days as lovers, romance ≥ 70, affinity ≥ 50), and `separate`
+    (from `lovers` or `partners` to `estranged`, no gate). Governing edges: both directed edges for a
+    colonist pair; only the colonist→player edge for a keeper pair. A refused step is journaled
+    (`relationship_step_refused { reason: wrong_kind | thresholds | too_soon | already_committed }`) and
+    applies nothing. An accepted step journals `relationship_kind_changed { cause: 'step' }`.
+    Thresholds live in `sim/tuning.ts`.
+  - **Derivation.** `lovers` and `partners` hold while every governing edge has affinity ≥ 0 and romance
+    ≥ 30, else they become `estranged` (`cause: 'derived'`). `estranged` is sticky: derivation moves it
+    only to `rivals` (every governing affinity ≤ −40); only `become_lovers` otherwise leaves it.
+    `neutral`/`friends`/`rivals` keep the Phase 3 rules. Off-screen drift still never touches romance.
+  - **Briefs.** A pure helper lists only the steps whose gates are met right now, so the narrator
+    proposes only what the sim would accept. Peer lines add `romance R` when R > 0.
+  - **Orientation** is narrator-implicit (`04`).

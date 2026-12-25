@@ -225,3 +225,26 @@ A colonist buys a drink, spills it, and the keeper offers a free replacement thr
   away) because capacity truncates admissions. Tuning moves data only; any gate revision follows
   the Phase 2 rule (evidence here and in `13`, keeper acceptance). Mood drift from the off-screen
   step (`03`) can shift arrivals and orders; Phase 3 Step 5 re-tunes and reports the numbers.
+- 2026-12-25 — Phase 4 Step 0 accepted the colony-event catalog and gate 6 (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contracts 6 and 11):
+  - **Catalog** (`content/colony-events.ts`, passed to the sim as data; roll rules in `03`). Shoves use
+    the existing bounded shove seam (|amount| ≤ 0.3):
+
+    | id                     | shoves                    | adverse | weight | minDay |
+    | ---------------------- | ------------------------- | ------- | -----: | -----: |
+    | `supply-ship-delayed`  | supply_cost +0.20, 7 days | yes     |      3 |      4 |
+    | `shaft-two-accident`   | wage −0.10, 5 days        | yes     |      2 |      4 |
+    | `company-inspection`   | none                      | no      |      2 |      4 |
+    | `ore-strike-bonus`     | wage +0.15, 7 days        | no      |      2 |      5 |
+    | `bulk-shipment-landed` | supply_cost −0.15, 7 days | no      |      2 |      4 |
+    | `quota-squeeze`        | wage −0.15, 10 days       | yes     |      1 |      8 |
+    | `reactor-maintenance`  | none                      | no      |      1 |      4 |
+    | `new-contract`         | wage +0.10, 14 days       | no      |      1 |     10 |
+
+    The shaft accident involves injuries only, never deaths.
+
+  - **Only the catalog moves the indices.** `push_economy_index` remains reserved and unexposed to every
+    playable AI task (`09`); events surface through an authored bulletin, never an AI-set number.
+  - **Gate 6, colony-event survival** (`13`): with the competent policy and the real catalog, 250/250
+    seeds survive 84 days for both cast sources, the fifth-percentile closing cash is ≥ 50 scrip, and
+    stock is never negative. Gates 1–5 run unchanged with an empty catalog. Tuning moves catalog data
+    only; a gate revision follows the Phase 2 rule (evidence here and in `13`, keeper acceptance).

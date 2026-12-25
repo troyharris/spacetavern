@@ -78,7 +78,7 @@ Mature-but-tasteful (`01-DESIGN_PILLARS.md`, tone pillar): violence, death, grie
 
 ## Unresolved
 
-- Whether decision beats can time out (auto-`let it pass` after N ticks) or wait indefinitely.
+- None (decision-beat timeout resolved 2026-12-25: none; see Resolved).
 
 ## Resolved (dated)
 
@@ -124,3 +124,17 @@ line }` where `line` comes from an authored `FATIGUE_LINES` pool (≥ 8 lines, `
     `/pass` on an unprompted beat answers 409 `use_withdraw`. `pendingBeat` gains `unprompted`
     so the Bar can swap "Let it pass" for **Withdraw**. A failed unprompted resolution retries
     through the existing `/respond` with the retained text.
+- 2026-12-25 — Phase 4 Step 0 accepted the interaction contracts (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 1):
+  - **No decision-beat timeout (resolves the open question).** A decision beat waits indefinitely.
+    Ticks do not advance while one is pending and wall-clock time never matters (ADR-0003). The keeper
+    may always let it pass.
+  - **Interventions.** While a colonist↔colonist beat's intervention window is open
+    (`window_open`), `POST /api/games/:id/act { text }` is an _intervention_, not an unprompted
+    action: one transaction moves the beat to `resolving`, stores the input, and journals
+    `player_acted { beatId, text }`; the existing resolution path then runs `resolve_player_action`
+    with the window beat's brief. Interventions do not advance `unprompted_actions_today` and are
+    never declined by the soft cap, because they answer a scheduled beat the pacing budget already
+    bounds. A failed intervention returns to `awaiting_input` with the text kept; Retry goes through
+    `/respond` and `/pass` runs the existing let-it-pass resolution.
+  - **Backstory drafting** (`draft_player_backstory`, `09`) is the setup-time AI path; the draft only
+    fills an editable field and is never a separate resolution.

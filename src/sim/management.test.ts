@@ -15,6 +15,7 @@ function closedState(): SimState {
     colonists: [],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 20,
       reputation: 0,
       revenueToday: 0,
@@ -60,7 +61,7 @@ function closedState(): SimState {
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1.25, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1.25, activeShoves: [] },
   };
 }
 

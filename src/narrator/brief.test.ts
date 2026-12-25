@@ -39,6 +39,7 @@ function state25(presentCount = 25, relationships: SimRelationship[] = []): SimS
     colonists: Array.from({ length: 25 }, (_, i) => colonist(i + 1, i < presentCount)),
     relationships,
     tavern: {
+      beatBudgetToday: 3,
       cash: 200,
       reputation: 0,
       revenueToday: 0,
@@ -64,7 +65,7 @@ function state25(presentCount = 25, relationships: SimRelationship[] = []): SimS
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 
@@ -73,7 +74,7 @@ const edge = (
   target: number,
   affinity: number,
   kind: SimRelationship['kind'] = 'neutral',
-): SimRelationship => ({ source, target, affinity, romance: 0, note: null, kind });
+): SimRelationship => ({ kindSinceDay: 0, source, target, affinity, romance: 0, note: null, kind });
 
 describe('hot context v2', () => {
   it('names the colonist→player kind and up to three strongest present peers by |affinity|', () => {

@@ -21,6 +21,7 @@ const colonist = (id: number, over: Partial<SimColonist> = {}): SimColonist => (
   ...over,
 });
 const edge = (source: number, target: number, affinity: number): SimRelationship => ({
+  kindSinceDay: 0,
   source,
   target,
   affinity,
@@ -186,6 +187,7 @@ function baseState(): SimState {
     ],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 100,
       reputation: 0,
       revenueToday: 0,
@@ -200,7 +202,7 @@ function baseState(): SimState {
       unpromptedActionsToday: 0,
     },
     menu: [],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 

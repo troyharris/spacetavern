@@ -119,3 +119,16 @@ Reduced-motion mode (no teletype/scanlines), readable-contrast mode (the phospho
   per press and prepends it (kept apart from the polled state so refreshes do not drop it, and
   de-duplicated by journal id). The Bar/Personnel screen is kept in `sessionStorage`, so a refresh
   returns to the same screen; the games list, forms and Generating screen are not persisted.
+- 2026-12-25 — Phase 4 Step 0 accepted the UI contracts (`PHASE_4_IMPLEMENTATION_PLAN.md`):
+  - **Bar, window state.** While an intervention window is open, the input and Advance are both
+    enabled and the input placeholder reads "Step in — or let the hour pass…". There is no meter or
+    countdown. Every other Bar behavior is unchanged; a decision beat still disables Advance.
+  - **Colony bulletin.** BetweenDays shows a `COLONY BULLETIN` panel above the plan with the headline and
+    plain-words effect lines (for example "Supply costs up 20%, easing over 7 days"); the Bar log
+    renders the announcement line. The bulletin appears only for the day the event was announced.
+  - **NewGame.** A "Draft for me" control with an optional "A few words to start from" input fills the
+    editable backstory field. Controls are disabled while a draft is in flight. On failure the screen
+    shows "The draft didn't come through. Nothing was written." with Retry and no substitute text;
+    creating the game sends the field's text as today.
+  - **Personnel.** The relationship word follows the new kinds: lovers "your lover", partners "your
+    partner", estranged "estranged from you".

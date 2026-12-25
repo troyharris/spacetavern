@@ -141,6 +141,7 @@ function freshState(): SimState {
     colonists: freshCast(),
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 200,
       reputation: 0,
       revenueToday: 0,
@@ -155,7 +156,7 @@ function freshState(): SimState {
       unpromptedActionsToday: 0,
     },
     menu: finiteMenu(),
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 

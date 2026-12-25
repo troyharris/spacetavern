@@ -75,6 +75,36 @@ function rawRows(db: Database.Database, table: string, gameId: number): unknown[
   return db.prepare(`SELECT * FROM ${table} WHERE game_id = ? ORDER BY 1, 2`).all(gameId);
 }
 
+// Migration 014 adds these beat columns; everything else on a beat row must survive untouched.
+const PHASE_4_BEAT_COLUMNS = ['mode', 'class', 'followup_id'];
+
+function withoutPhase4BeatColumns(rows: unknown[]): unknown[] {
+  return rows.map((row) => {
+    const copy = { ...(row as Record<string, unknown>) };
+    for (const column of PHASE_4_BEAT_COLUMNS) delete copy[column];
+    return copy;
+  });
+}
+
+/** Schema 14 defaults for a pre-Phase-4 game (docs/10): nothing Phase 4 has been written yet. */
+function expectDramaDefaults(db: Database.Database, gameId: number): void {
+  for (const beat of rawRows(db, 'beats', gameId) as Record<string, unknown>[]) {
+    expect([beat['mode'], beat['class'], beat['followup_id']]).toEqual(['decision', null, null]);
+  }
+  for (const followup of rawRows(db, 'followups', gameId) as Record<string, unknown>[]) {
+    expect(followup['expires_day']).not.toBeNull();
+    expect([
+      followup['created_day'],
+      followup['source_beat_id'],
+      followup['consumed_beat_id'],
+    ]).toEqual([0, null, null]);
+  }
+  const snap = loadGame(db, gameId)!;
+  expect(snap.relationships.every((r) => r.kindSinceDay === 0)).toBe(true);
+  expect(snap.tavern.beatBudgetToday).toBe(3);
+  expect(snap.economy.colonyEventHistory).toEqual([]);
+}
+
 async function settleSummary(db: Database.Database, gameId: number): Promise<void> {
   const work = getInFlightSummaryWork(db, gameId);
   if (work) await work;
@@ -146,7 +176,7 @@ describe('Phase 1 fixture (schema 6: mid-evening game + closed/pending-summary g
     const db = openDb(copyFixture('phase1'));
     const snapshotOf = (id: number) => ({
       history: rawHistory(db, id),
-      beats: rawRows(db, 'beats', id),
+      beats: withoutPhase4BeatColumns(rawRows(db, 'beats', id)),
       pending: rawRows(db, 'pending_day_summaries', id),
       aiLog: rawRows(db, 'ai_log', id),
     });
@@ -173,6 +203,7 @@ describe('Phase 1 fixture (schema 6: mid-evening game + closed/pending-summary g
       expect(db.prepare('SELECT COUNT(*) AS n FROM diaries WHERE game_id = ?').get(id)).toEqual({
         n: 0,
       });
+      expectDramaDefaults(db, id);
     }
     expect(loadGame(db, 1)!.phase).toBe('evening');
     expect(loadGame(db, 1)!.tick).toBe(5);
@@ -229,7 +260,7 @@ describe('Phase 2 fixture (schema 10: mid-evening, pending-summary, and finished
     const db = openDb(copyFixture('phase2'));
     const snapshotOf = (id: number) => ({
       history: rawHistory(db, id),
-      beats: rawRows(db, 'beats', id),
+      beats: withoutPhase4BeatColumns(rawRows(db, 'beats', id)),
       pending: rawRows(db, 'pending_day_summaries', id),
       ledgers: rawRows(db, 'daily_ledgers', id),
       menu: rawRows(db, 'menu_items', id),
@@ -256,6 +287,7 @@ describe('Phase 2 fixture (schema 10: mid-evening, pending-summary, and finished
         snap.relationships.every((r) => ['neutral', 'friends', 'rivals'].includes(r.kind)),
       ).toBe(true);
       expect(snap.tavern.unpromptedActionsToday).toBe(0);
+      expectDramaDefaults(db, id);
       expect(db.prepare('SELECT COUNT(*) AS n FROM diaries WHERE game_id = ?').get(id)).toEqual({
         n: 0,
       });

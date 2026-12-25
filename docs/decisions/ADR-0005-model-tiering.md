@@ -49,3 +49,11 @@ Core principle: expensive model calls are reserved for situations where they mat
     The per-evening ceiling is therefore (1 scheduled beat + 6 unprompted + 1 summary) × 2 attempts on
     the existing tiers, plus up to 25 cheap-tier compressions per night; new-game cost is the five
     generation calls. No config model names appear outside config files.
+
+- 2026-12-25 — Phase 4 call sites and their ceilings (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 10):
+  - Per evening, at most 4 scheduled beats of at most 2 strong calls each (decision: opening +
+    resolution; window: opening + closing or intervention; autonomous: 1), so at most 8 strong calls.
+    Adding 6 unprompted actions and 1 daily summary gives at most 15 calls per evening, each with up to
+    2 attempts. Colony events add no call site: their narration is a scheduled beat inside the budget.
+  - `draft_player_backstory` (strong): one call (at most 2 attempts) per click, before a game exists.
+  - No model names appear outside config files.

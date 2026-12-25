@@ -12,6 +12,16 @@ export type BeatStatus =
   | 'resolving'
   | 'resolved'
   | 'expired';
+/** Phase 4 beat modes (docs/07). Legacy rows default to `decision`. */
+export type BeatMode = 'decision' | 'autonomous' | 'window';
+/** Phase 4 beat classes (docs/07); null in the table for legacy rows, read as `colonist_player`. */
+export type BeatClass =
+  | 'colonist_player'
+  | 'tavern_decision'
+  | 'colonist_colonist'
+  | 'colony_event'
+  | 'followup'
+  | 'unprompted';
 // `fallback` remains readable for pre-change games; new narration is always AI-authored.
 export type NarrationSource = 'ai' | 'fallback';
 
@@ -30,6 +40,11 @@ export interface BeatRow {
   resolutionNarration: string | null;
   stance: string | null;
   resolutionSource: NarrationSource | null;
+  mode: BeatMode;
+  /** As stored: null for beats created before migration 014 (treat as `colonist_player`). */
+  class: BeatClass | null;
+  /** The follow-up this beat continues, once the scheduler consumes follow-ups. */
+  followupId: number | null;
 }
 
 interface BeatDbRow {
@@ -47,6 +62,9 @@ interface BeatDbRow {
   resolution_narration: string | null;
   stance: string | null;
   resolution_source: NarrationSource | null;
+  mode: BeatMode;
+  class: BeatClass | null;
+  followup_id: number | null;
 }
 
 function fromDbRow(row: BeatDbRow): BeatRow {
@@ -65,6 +83,9 @@ function fromDbRow(row: BeatDbRow): BeatRow {
     resolutionNarration: row.resolution_narration,
     stance: row.stance,
     resolutionSource: row.resolution_source,
+    mode: row.mode,
+    class: row.class,
+    followupId: row.followup_id,
   };
 }
 

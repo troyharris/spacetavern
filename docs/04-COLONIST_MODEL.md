@@ -64,7 +64,6 @@ The player is **not** a full colonist. They have: name, backstory (written or AI
 ## Unresolved
 
 - Final trait list and their exact sim modifiers.
-- Whether romance orientation/preferences are explicit generated fields or left implicit to the narrator within tone rules (interacts with `05` and `08`).
 - Job roster and its mapping to shift patterns (interacts with `03`).
 
 ## Resolved (dated)
@@ -90,3 +89,4 @@ The player is **not** a full colonist. They have: name, backstory (written or AI
   - **Legacy games** keep their 5-colonist cast; adding colonists to existing games is post-MVP.
   - **Diary is hidden** from the player (`05`); personnel files expose `bio_facts`, the backstory,
     the status word, mood/relationship words, and no numbers (`12`).
+- 2026-12-25 — Phase 4 Step 0 (`PHASE_4_IMPLEMENTATION_PLAN.md`): **romance orientation is narrator-implicit** (resolves the open question). There is no orientation or preference field and no cast-generation change; romance scores, traits (`romantic`), and the narrator's judgment within the tone rules decide who is interested. The personnel file's relationship word grows with the new kinds (`05`, `12`).

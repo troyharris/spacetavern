@@ -1,6 +1,6 @@
 # 07 — Event System
 
-Status: Draft v0.1 (2026-07-19)
+Status: Draft v0.1 (2026-07-19); Phase 4 contract accepted 2026-12-25
 
 Terminology (see `GLOSSARY.md`): a **beat** is a narrated dramatic moment in a tick; an **event** is the broader category including global colony events. The scheduler paces beats; the sim proposes candidates; the AI writes them (pillars P1, P3).
 
@@ -61,9 +61,7 @@ If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACT
 
 ## Unresolved
 
-- Whether global events can also demand immediate decisions at MVP or are news-only until post-MVP.
-- Candidate weight formula details (slice tuning).
-- How many follow-ups may be live simultaneously (cap needed to avoid arc pileup — proposal: 5).
+- None for the Phase 4 scope (see Resolved, 2026-12-25: global events are news-only, the live follow-up cap is 5, and the candidate-weight formula is fixed).
 
 ## Resolved (dated)
 
@@ -78,3 +76,45 @@ If narration or resolution fails after the bounded retry ladder (`09-AI_CONTRACT
   unprompted beats never count. Unprompted actions create a beat with `seed_id = 'unprompted'` and
   brief class `unprompted` (`08`); they are not scheduler output.
 - 2026-12-24 — Phase 3 Step 8: spotlight rotation implemented. `featuredHistory` (`beatRepo.ts`) counts fired non-`unprompted` beats strictly before the casting day (count window: the 7 days before it; last-featured day is all-time); `castParticipant` applies the weights through `weightedPick` using the existing single `'scheduler'` roll, so draw order and RNG positions are unchanged.
+- 2026-12-25 — Phase 4 Step 0 accepted the contracts in `PHASE_4_IMPLEMENTATION_PLAN.md`
+  (Contracts 1–4, 6). Where this note and the older prose above differ, this note wins.
+  - **Classes and modes.** Scheduler classes are `colonist_player`, `tavern_decision`,
+    `colonist_colonist`, `colony_event`, and `followup` (`unprompted` is not scheduler output). Every
+    beat has a **mode**: `decision` (2 calls: opening, then the keeper's resolution), `autonomous`
+    (1 call: the whole beat, closed), or `window` (2 calls: an opening that stops at the brink, then
+    either the keeper's intervention or an automatic closing). Mode is fixed per class
+    (`colonist_player`, `tavern_decision` → decision; `colony_event` → autonomous; `colonist_colonist`
+    → the seed's mode; `followup` → decision if it includes the keeper or casts exactly one colonist,
+    otherwise autonomous). A window seed cast at tick 8 is downgraded to autonomous.
+  - **Intervention windows.** The window is one tick. A `window_open` beat does **not** block
+    `advance`; the keeper may type an intervention (resolved through the existing resolution path) or
+    advance, which closes the window in that tick's transaction and narrates the closing. The closing
+    occupies the tick's one beat slot, so no scheduler beat fires on that tick. Interventions do not
+    count against the unprompted soft cap. A failed intervention falls back to `awaiting_input` and
+    behaves like a decision beat.
+  - **Scheduler.** Each evening draws a budget of 2, 3, or 4 beats (0.25 / 0.50 / 0.25). From tick 2
+    onward, each tick the scheduler decides whether to fire with probability
+    `min(1, remaining / (8 − tick + 1))` (so it always fires at tick 8 while budget remains). Never a
+    decision-mode beat on the tick right after another decision-mode beat. Candidates: the day's
+    `colony-news` beat, then eligible follow-ups, then eligible authored seeds. Candidate weight
+    (resolves the weight-formula question): a seed is `weight × 0.25 if its class repeats the last
+class fired today × 0.5 if it fired in the last 3 days × boost factor if its colony event is
+today's`; a follow-up is `3` (× 0.25 on a class repeat); `colony-news` is `4`. Spotlight rotation
+    from Phase 3 is unchanged. Exact order of draws and constants live in the plan's Contract 3 and
+    `content/pacing.ts`.
+  - **Seed library.** 21 authored seeds across `colonist_player`, `tavern_decision`, and
+    `colonist_colonist` (resolves "~20"), plus two system seeds that are never ordinary candidates:
+    `colony-news` and `continuing-thread`. Seeds may cast none, one, or a pair of colonists, with
+    authored gates; some tavern-decision seeds are boosted ×3 by a matching colony event.
+  - **Follow-ups.** Live cap **5** (resolves the cap question). `schedule_followup` is clamped
+    (earliest day within 14, expiry within 14 of earliest, default earliest + 7), limited to one per
+    response, and consumed by the scheduler (`followup_consumed`) or silently expired at close
+    (`followup_expired`). Daily summaries receive up to 5 live follow-ups as the only threads they may
+    foreshadow.
+  - **Colony events** (resolves "global events: news-only"). The sim rolls an authored event at close;
+    the player sees an authored bulletin between days; next evening a high-priority `colony-news`
+    autonomous beat narrates the room's reaction. Events never ask for a decision. The AI never moves
+    the economy; only the catalog's fixed shoves do (`06`).
+  - **Witness effects** (resolves the `03` question): effect-driven only. There is no deterministic
+    witness step; non-participants change only through effects the narrator proposes and the validator
+    allows.

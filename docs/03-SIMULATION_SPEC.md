@@ -80,7 +80,7 @@ Money (tavern, colonists), stock, prices, presence (who is in the tavern), mood,
 
 ## Unresolved
 
-- How strongly witness effects (seeing a beat happen) alter non-participants' state deterministically vs. via effects.
+- None (witness effects resolved 2026-12-25: effect-driven only; see Resolved).
 - 2026-12-08 — Phase 3 Step 0 accepted the contracts in `PHASE_3_IMPLEMENTATION_PLAN.md`; the
   sim-owned parts are recorded here.
   - **Shift schedules:** none. Every colonist is treated as off-shift in the evening (resolves the
@@ -126,3 +126,23 @@ moodShifts, relationshipShifts }`. Mood drift runs after the existing end-of-day
     consumes the archetypes yet (Step 6 persists them and runs generation).
   - `JOB_ITEM_BONUS` (`sim/tuning.ts`) replaces the hard-coded job branch in `menuItemWeight`;
     the five starter jobs weight exactly as before. Unlisted jobs get no bonus.
+- 2026-12-25 — Phase 4 Step 0 accepted the sim-owned Phase 4 contracts (`PHASE_4_IMPLEMENTATION_PLAN.md`):
+  - **Witness effects: effect-driven only** (resolves the open question). There is no deterministic
+    witness step; non-participants change only through validated effects.
+  - **Colony-event roll in the close pipeline.** `runEndOfDay(state, rng, colonyEvents = [])` gains a
+    last step, run only when there is no ending and after advancing to the new day, on a new RNG
+    stream `'events'`. Constants (in `sim/tuning.ts`): `COLONY_EVENT_FIRST_DAY` 4,
+    `COLONY_EVENT_MIN_GAP_DAYS` 3, `COLONY_EVENT_P_PER_DAY` 0.04, `COLONY_EVENT_MAX_P` 0.5. Before day 4
+    or within the minimum gap there is no roll and no draw. Otherwise one draw `r` fires the event iff
+    `r < min(0.5, 0.04 × (gap − 2))`, where `gap` is the days since the last event (or the new day, if
+    none). A firing picks from events with `minDay ≤ newDay` that did not fire in the last 14 days,
+    weighted by catalog weight (×0.5 for adverse events while insolvent), by a second draw using a
+    sim-local cumulative-weight helper. Each catalog shove is applied with the existing
+    `applyEconomyShove` (`id = '{eventId}-d{newDay}-{i}'`, `startDay = newDay`), then
+    `colony_event_announced` is journaled and the event is appended to
+    `SimEconomy.colonyEventHistory` (last 10). The catalog is passed in as data; the starter golden's
+    Day 1 close does not move.
+  - **Relationship kinds v2** (`05`): `kindSinceDay` on relationships, `recomputeKinds(relationships,
+day)`, and the new `relationship_step` application are sim-owned; AI never sets a kind.
+  - Determinism: the `'events'` stream joins `arrivals`, `purchases`, `mood`, `scheduler`, `cast`, and
+    `offscreen`, and its position persists with the close.

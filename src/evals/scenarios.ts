@@ -48,6 +48,7 @@ function fixtureState(): SimState {
         romance: 0,
         note: 'still owes scrip from a card game',
         kind: 'neutral' as const,
+        kindSinceDay: 0,
       },
     ],
     tavern: {
@@ -63,6 +64,7 @@ function fixtureState(): SimState {
       upkeep: 0,
       insolvencySinceDay: null,
       unpromptedActionsToday: 0,
+      beatBudgetToday: 3,
     },
     menu: [
       {
@@ -76,7 +78,7 @@ function fixtureState(): SimState {
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [], colonyEventHistory: [] },
   };
 }
 

@@ -111,6 +111,7 @@ describe('Step 4 demo: a rolled 25-colonist evening', () => {
         })),
         relationships: [],
         tavern: {
+          beatBudgetToday: 3,
           cash: 200,
           reputation: 0,
           revenueToday: 0,
@@ -125,7 +126,7 @@ describe('Step 4 demo: a rolled 25-colonist evening', () => {
           unpromptedActionsToday: 0,
         },
         menu,
-        economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+        economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
       };
       const rng = createRng(seed);
       for (let t = 0; t < 8; t++) {

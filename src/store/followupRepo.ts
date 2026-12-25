@@ -11,6 +11,10 @@ export interface FollowupRow {
   earliestDay: number;
   expiresDay: number | null;
   status: string;
+  /** Day the follow-up was scheduled; 0 for rows created before migration 014. */
+  createdDay: number;
+  sourceBeatId: number | null;
+  consumedBeatId: number | null;
 }
 
 interface FollowupDbRow {
@@ -20,6 +24,9 @@ interface FollowupDbRow {
   earliest_day: number;
   expires_day: number | null;
   status: string;
+  created_day: number;
+  source_beat_id: number | null;
+  consumed_beat_id: number | null;
 }
 
 function fromDbRow(row: FollowupDbRow): FollowupRow {
@@ -30,6 +37,9 @@ function fromDbRow(row: FollowupDbRow): FollowupRow {
     earliestDay: row.earliest_day,
     expiresDay: row.expires_day,
     status: row.status,
+    createdDay: row.created_day,
+    sourceBeatId: row.source_beat_id,
+    consumedBeatId: row.consumed_beat_id,
   };
 }
 

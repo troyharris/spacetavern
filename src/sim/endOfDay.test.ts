@@ -42,6 +42,7 @@ function stateWith(overrides: Partial<SimState>): SimState {
     ],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 240,
       reputation: 0,
       revenueToday: 40,
@@ -67,7 +68,7 @@ function stateWith(overrides: Partial<SimState>): SimState {
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
     ...overrides,
   };
 }

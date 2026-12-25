@@ -140,6 +140,7 @@ export function initialState(tuning: EconomyTuning = BASELINE_TUNING, seed = 1):
       upkeep: tuning.upkeep,
       insolvencySinceDay: null,
       unpromptedActionsToday: 0,
+      beatBudgetToday: 3,
     },
     menu: tuning.menu.map((item) => ({
       key: item.key,
@@ -151,7 +152,7 @@ export function initialState(tuning: EconomyTuning = BASELINE_TUNING, seed = 1):
       stock: item.startingStock,
       pendingRestock: 0,
     })),
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [], colonyEventHistory: [] },
   };
 }
 

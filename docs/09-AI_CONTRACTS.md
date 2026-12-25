@@ -86,7 +86,7 @@ Use the endpoint's JSON-schema/structured-output mode where available; degrade t
 ## Scope tiers
 
 - **Slice:** `resolve_player_action`, `narrate_beat`, `daily_summary`; effect vocabulary minus `push_economy_index`/`set_flag`; full validation ladder; fixtures for the four worked examples in `08`.
-- **MVP:** all tasks, full vocabulary, persisted retry states, and polished AI error/status UX. Phase 3 adds `generate_colonist` and `compress_diary` and diary lines on `daily_summary`; `draft_player_backstory` stays Phase 4.
+- **MVP:** all tasks, full vocabulary, persisted retry states, and polished AI error/status UX. Phase 3 adds `generate_colonist` and `compress_diary` and diary lines on `daily_summary`; `draft_player_backstory` is Phase 4 (`2026-12-25` note below).
 - **Future:** high-tier death/departure contract, multi-turn beat conversations, streaming narration.
 
 ## Assumptions
@@ -208,3 +208,34 @@ quote):` with opening + entries. Never shown to the player.
   - **Live evals.** The daily-summary prompt and schema changed in this step. `npm run evals` was
     **not** run (it calls live models and costs money); the live daily-summary diary-line behavior is
     unverified against a real model and is on the Step 12 live-eval list.
+- 2026-12-25 — Phase 4 Step 0 accepted these contracts (`PHASE_4_IMPLEMENTATION_PLAN.md`):
+  - **`effects/v2`.** `EFFECTS_VERSION` becomes `'effects/v2'` (shared schema and sim mirror). The only
+    addition is `relationship_step { source, target, step: 'become_lovers' | 'become_partners' |
+'separate' }` (rules in `05`); the zod union, provider `oneOf`, sim effect type, mapper, and parity
+    tests advance together. Old journals keep their recorded `effectsVersion` and stay readable.
+    `push_economy_index` stays reserved: **no playable task exposes it**, and the sim's catalog is the
+    only source of economy shoves (`06`).
+  - **`relationship_step` validation.** `source ≠ target`, both exist, at least one is a colonist, and
+    every colonist id is a beat participant. An edge involving the keeper is allowed only from
+    `resolve_player_action` (reason `step_requires_keeper_action` otherwise). At most one per response.
+    Deflected responses drop all effects. Briefs list only the currently available steps, and the task
+    instructions forbid narrating a status change that is not proposed.
+  - **`schedule_followup` rules.** Participants 1–3 unique ids (existing colonists or the keeper) with at
+    least one colonist; `earliestDay` clamped to `[today + 1, today + 14]`; `expiresDay` defaults to
+    `earliestDay + 7` and is clamped to `[earliestDay, earliestDay + 14]`; one per response
+    (`followup_per_response_cap`); live cap 5 (`followup_live_cap`). `followupHint` on the envelope stays
+    parse-compatible, is never applied, and prompts never mention it.
+  - **`narrate_beat` variants.** One task and one response schema, with four instruction variants:
+    decision opening (unchanged), autonomous whole-beat, window opening (stop at the brink, do not
+    address the keeper), and window closing ("The keeper did not step in…", with the stored opening in
+    a `What already happened:` section). Every variant except the decision opening rejects narration
+    that leaves the beat open, through the normal retry ladder. `ValidationContext` gains `mode`, `phase`,
+    `currentDay`, and `liveFollowupCount`.
+  - **`daily_summary` additions.** The request gains `liveFollowups` (up to 5, the only threads the
+    summary may foreshadow) and `colonyBulletin` (tomorrow's headline). Old rows read `[]` and null.
+  - **`draft_player_backstory`** (strong, 60 s; the sixth required startup task). Request: player name
+    and an optional concept (≤ 300 chars). Response: strict `{ backstory }`, third person, past tense,
+    60–140 words, ≤ 1,000 chars, no colonist named. A failure uses the normal ladder and then returns
+    `ai_unavailable`. **Deliberate exception:** no game exists yet, so nothing is persisted and no
+    `ai_log` row is written (`ai_log.game_id` is NOT NULL; `10`).
+  - **Call accounting** is in ADR-0005's dated note.

@@ -39,6 +39,7 @@ function fixtureState(): SimState {
     colonists: [presentColonist(1), presentColonist(2, { present: false })],
     relationships: [
       {
+        kindSinceDay: 0,
         source: 1,
         target: 0,
         affinity: 15,
@@ -48,6 +49,7 @@ function fixtureState(): SimState {
       },
     ],
     tavern: {
+      beatBudgetToday: 3,
       cash: 220,
       reputation: 3,
       revenueToday: 8,
@@ -93,7 +95,7 @@ function fixtureState(): SimState {
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 

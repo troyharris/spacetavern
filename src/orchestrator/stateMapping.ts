@@ -35,6 +35,7 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       romance: r.romance,
       note: r.note,
       kind: r.kind,
+      kindSinceDay: r.kindSinceDay,
     })),
     tavern: {
       cash: snapshot.tavern.cash,
@@ -49,11 +50,13 @@ export function snapshotToSimState(snapshot: GameSnapshot): SimState {
       upkeep: snapshot.tavern.upkeep,
       insolvencySinceDay: snapshot.tavern.insolvencySinceDay,
       unpromptedActionsToday: snapshot.tavern.unpromptedActionsToday,
+      beatBudgetToday: snapshot.tavern.beatBudgetToday,
     },
     menu: snapshot.menu.map((m) => ({ ...m })),
     economy: {
       ...snapshot.economy,
       activeShoves: snapshot.economy.activeShoves.map((shove) => ({ ...shove })),
+      colonyEventHistory: snapshot.economy.colonyEventHistory.map((entry) => ({ ...entry })),
     },
   };
 }
@@ -94,6 +97,7 @@ export function mergeStateIntoSnapshot(
       romance: r.romance,
       note: r.note,
       kind: r.kind,
+      kindSinceDay: r.kindSinceDay,
     })),
     tavern: {
       cash: state.tavern.cash,
@@ -108,11 +112,13 @@ export function mergeStateIntoSnapshot(
       upkeep: state.tavern.upkeep,
       insolvencySinceDay: state.tavern.insolvencySinceDay,
       unpromptedActionsToday: state.tavern.unpromptedActionsToday,
+      beatBudgetToday: state.tavern.beatBudgetToday,
     },
     menu: state.menu.map((item) => ({ ...item })),
     economy: {
       ...state.economy,
       activeShoves: state.economy.activeShoves.map((shove) => ({ ...shove })),
+      colonyEventHistory: state.economy.colonyEventHistory.map((entry) => ({ ...entry })),
     },
   };
 }

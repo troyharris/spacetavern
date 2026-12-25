@@ -7,7 +7,7 @@ const edge = (
   target: number,
   affinity: number,
   kind: SimRelationshipKind = 'neutral',
-): SimRelationship => ({ source, target, affinity, romance: 0, note: null, kind });
+): SimRelationship => ({ kindSinceDay: 0, source, target, affinity, romance: 0, note: null, kind });
 
 describe('deriveKind thresholds and hysteresis', () => {
   it('enters friends at 40 and rivals at −40, exactly', () => {

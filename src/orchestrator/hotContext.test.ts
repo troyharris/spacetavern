@@ -104,9 +104,26 @@ describe('demo gate: a constructed 25-colonist state', () => {
           romance: 0,
           note: null,
           kind: 'friends' as const,
+          kindSinceDay: 0,
         },
-        { source: 1, target: 2, affinity: -60, romance: 0, note: null, kind: 'rivals' as const },
-        { source: 2, target: 1, affinity: -45, romance: 0, note: null, kind: 'rivals' as const },
+        {
+          source: 1,
+          target: 2,
+          affinity: -60,
+          romance: 0,
+          note: null,
+          kind: 'rivals' as const,
+          kindSinceDay: 0,
+        },
+        {
+          source: 2,
+          target: 1,
+          affinity: -45,
+          romance: 0,
+          note: null,
+          kind: 'rivals' as const,
+          kindSinceDay: 0,
+        },
       ],
     };
 

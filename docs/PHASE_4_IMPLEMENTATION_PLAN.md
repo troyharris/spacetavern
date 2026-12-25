@@ -1,6 +1,6 @@
 # Phase 4 Implementation Plan — The Drama
 
-Status: Proposed 2026-12-24 (Step 0 publishes it into the owning specs)
+Status: Accepted 2026-12-25 (Step 0 published it into the owning specs)
 Prepared: 2026-12-24
 Predecessor: `PHASE_3_IMPLEMENTATION_PLAN.md` (complete; closeout in `playtests/PHASE_3_CLOSEOUT.md`)
 
@@ -9,8 +9,8 @@ done in a fresh chat after the step before it is accepted and green. A step is c
 its code, schemas, migrations, tests, fixtures, and owning docs agree.
 
 The contracts below were proposed on 2026-12-24, after the keeper settled four product decisions
-(see "Keeper decisions"). Step 0 publishes them into the owning numbered specs, after which they
-are binding. Runtime work begins at Step 1.
+(see "Keeper decisions"). Step 0 published them into the owning numbered specs on 2026-12-25, and
+they are now binding. Runtime work begins at Step 1.
 
 The implementing agent should make almost no product or architecture decisions. Where this plan
 gives an exact constant, table, route, or ordering, use it. Where this plan conflicts with the code

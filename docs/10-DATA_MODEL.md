@@ -233,3 +233,30 @@ requested_day))`. The summary-success transaction (and nothing else) appends dia
   and a bankruptcy-finished game, all 5-colonist starter casts). Migrating it to 13 preserves rows,
   RNG positions, beats, ledgers, and the pending summary; legacy games get default `status`/`kind`,
   empty diaries, and a zero unprompted counter, then play on with the off-screen step.
+- 2026-12-25 — Phase 4 Step 0 accepted migration 014 `drama-foundation` (schema 13 → 14,
+  forward-only, registered explicitly; `PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 9):
+  - `beats`: `mode TEXT NOT NULL DEFAULT 'decision'`, `class TEXT` (null for legacy rows, read as
+    `colonist_player`), `followup_id INTEGER`.
+  - `followups`: `created_day INTEGER NOT NULL DEFAULT 0`, `source_beat_id INTEGER`,
+    `consumed_beat_id INTEGER`; backfill `expires_day = earliest_day + 7 WHERE expires_day IS NULL`;
+    index on `(game_id, status)`.
+  - `relationships`: `kind_since_day INTEGER NOT NULL DEFAULT 0`.
+  - `tavern`: `beat_budget_today INTEGER NOT NULL DEFAULT 3`.
+  - `economy`: `colony_event_history_json TEXT NOT NULL DEFAULT '[]'`.
+    Legacy games keep working: beats load as `decision`, live follow-ups now expire, the current day's
+    budget is 3, there is no event history, and kinds are held since day 0. A schema-13 `phase3.db` joins
+    the migration corpus in Phase 4 Step 10; `phase0.db`–`phase2.db` continue to upgrade. Beat statuses
+    gain `window_open`, `closing`, and `closing_failed` (the column has no CHECK), and the `beat_created`
+    payload gains optional `class` and `mode`.
+  - **New journal types.** Bookkeeping (not player-facing): `followup_consumed`, `followup_expired`,
+    `relationship_step_refused`. Player-facing: `colony_event_announced { day, eventId, headline,
+shoves }`. `relationship_kind_changed` gains an optional `cause` (`derived` | `step`) and the new
+    kinds. `buildDaySlice` keeps the announcement verbatim and skips the bookkeeping types.
+  - **`ai_log` exception.** `draft_player_backstory` runs before any game exists and writes no `ai_log`
+    row (`game_id` is NOT NULL); this is the one AI call without a log row (`09`).
+- 2026-12-25 — Phase 4 Step 1 implemented migration 014 (`store/migrations/014-drama-foundation.ts`) exactly as
+  specified above, with no schema detail changed. The index is `idx_followups_game_status` on
+  `(game_id, status)`. `loadGame`/`saveSnapshot` and the sim mappings carry `kindSinceDay`,
+  `beatBudgetToday`, and `colonyEventHistory`, and `BeatRow`/`FollowupRow` expose the new columns (`class`
+  is read as stored, so legacy rows are `null`). No tick, close, brief, or UI behavior reads them yet;
+  `economyForDay` no longer returns a full `SimEconomy` so the end-of-day step cannot drop the history.

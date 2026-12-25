@@ -63,7 +63,7 @@ export function effectiveIndex(
 export function economyForDay(
   shoves: readonly SimEconomyShove[],
   day: number,
-): { economy: SimEconomy; expiredShoveIds: string[] } {
+): { economy: Omit<SimEconomy, 'colonyEventHistory'>; expiredShoveIds: string[] } {
   const active = shoves.filter((s) => day - s.startDay < s.decayDays);
   const expiredShoveIds = shoves.filter((s) => day - s.startDay >= s.decayDays).map((s) => s.id);
   return {
@@ -116,6 +116,7 @@ export function applyEconomyShove(state: SimState, shove: SimEconomyShove): Appl
   const shoves = [...state.economy.activeShoves.map((s) => ({ ...s })), { ...shove }];
   const current = economyForDay(shoves, state.day).economy;
   const economy: SimEconomy = {
+    ...state.economy,
     activeShoves: shoves,
     wageIndex: shove.index === 'wage' ? current.wageIndex : state.economy.wageIndex,
     supplyCostIndex:

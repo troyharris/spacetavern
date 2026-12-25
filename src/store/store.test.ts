@@ -35,6 +35,11 @@ import { migration007EconomyFoundation } from './migrations/007-economy-foundati
 import { migration008DailyLedgers } from './migrations/008-daily-ledgers.js';
 import { migration009FiniteMenu } from './migrations/009-finite-menu.js';
 import { migration010GameEndings } from './migrations/010-game-endings.js';
+import { migration011ColonistMemoryFoundation } from './migrations/011-colonist-memory-foundation.js';
+import { migration012CastGeneration } from './migrations/012-cast-generation.js';
+import { migration013DiaryCompressionQueue } from './migrations/013-diary-compression-queue.js';
+import { getBeat } from './beatRepo.js';
+import { listFollowups } from './followupRepo.js';
 
 const BASE_PLAYER = { name: 'Keeper', backstory: '' };
 const BASE_TAVERN = { cash: 200, reputation: 0 };
@@ -138,6 +143,7 @@ describe('migrations', () => {
       { version: 11, name: 'colonist-memory-foundation' },
       { version: 12, name: 'cast-generation' },
       { version: 13, name: 'diary-compression-queue' },
+      { version: 14, name: 'drama-foundation' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -176,6 +182,7 @@ describe('migrations', () => {
         upkeep: 18,
         insolvencySinceDay: null,
         unpromptedActionsToday: 0,
+        beatBudgetToday: 3,
       });
       expect(snapshot?.menu).toEqual([
         {
@@ -213,6 +220,7 @@ describe('migrations', () => {
         wageIndex: 1,
         supplyCostIndex: 1,
         activeShoves: [],
+        colonyEventHistory: [],
       });
       expect(snapshot?.colonists).toEqual([
         expect.objectContaining({
@@ -507,8 +515,14 @@ describe('migrations', () => {
       upkeep: 18,
       insolvencySinceDay: null,
       unpromptedActionsToday: 0,
+      beatBudgetToday: 3,
     });
-    expect(snapshot.economy).toEqual({ wageIndex: 1, supplyCostIndex: 1, activeShoves: [] });
+    expect(snapshot.economy).toEqual({
+      wageIndex: 1,
+      supplyCostIndex: 1,
+      activeShoves: [],
+      colonyEventHistory: [],
+    });
     expect({
       rng: db.prepare('SELECT rng_positions_json FROM games WHERE id = 42').get(),
       relationships: db
@@ -539,6 +553,7 @@ describe('migrations', () => {
       pendingRestock: 9,
     };
     snapshot.economy = {
+      colonyEventHistory: [],
       wageIndex: 0.875,
       supplyCostIndex: 1.125,
       activeShoves: [
@@ -908,6 +923,7 @@ describe('gameRepo', () => {
         upkeep: 0,
         insolvencySinceDay: null,
         unpromptedActionsToday: 0,
+        beatBudgetToday: 3,
       },
       menu: [
         {
@@ -921,7 +937,7 @@ describe('gameRepo', () => {
           pendingRestock: 0,
         },
       ],
-      economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+      economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [], colonyEventHistory: [] },
       player: { name: 'Keeper', backstory: '' },
     });
   });
@@ -955,6 +971,7 @@ describe('gameRepo', () => {
       presentTicksToday: [1, 3],
     };
     snapshot.tavern = {
+      beatBudgetToday: 4,
       cash: 204,
       reputation: 1,
       revenueToday: 4,
@@ -977,14 +994,42 @@ describe('gameRepo', () => {
       pendingRestock: 5,
     };
     snapshot.economy = {
+      colonyEventHistory: [
+        { day: 4, eventId: 'supply-ship-delayed' },
+        { day: 9, eventId: 'new-contract' },
+      ],
       wageIndex: 0.9,
       supplyCostIndex: 1.2,
       activeShoves: [{ id: 'test-shove', index: 'wage', amount: -0.1, startDay: 1, decayDays: 3 }],
     };
     snapshot.relationships = [
-      { sourceId: 0, targetId: 1, affinity: 5, romance: 0, note: null, kind: 'neutral' },
-      { sourceId: 1, targetId: 0, affinity: 45, romance: 0, note: null, kind: 'friends' },
-      { sourceId: 1, targetId: 2, affinity: -50, romance: 0, note: null, kind: 'rivals' },
+      {
+        kindSinceDay: 0,
+        sourceId: 0,
+        targetId: 1,
+        affinity: 5,
+        romance: 0,
+        note: null,
+        kind: 'neutral',
+      },
+      {
+        kindSinceDay: 6,
+        sourceId: 1,
+        targetId: 0,
+        affinity: 45,
+        romance: 0,
+        note: null,
+        kind: 'friends',
+      },
+      {
+        kindSinceDay: 0,
+        sourceId: 1,
+        targetId: 2,
+        affinity: -50,
+        romance: 0,
+        note: null,
+        kind: 'rivals',
+      },
     ];
     saveSnapshot(db, snapshot);
 
@@ -1126,5 +1171,200 @@ describe('migration 013 diary compression queue', () => {
     expect(db.prepare('SELECT version FROM migrations WHERE version = 13').all()).toEqual([
       { version: 13 },
     ]);
+  });
+});
+
+describe('migration 014 drama-foundation', () => {
+  function migrateThroughSchema13(db: ReturnType<typeof openDb>): void {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)',
+    );
+    for (const migration of [
+      ...PHASE_1_MIGRATIONS,
+      migration007EconomyFoundation,
+      migration008DailyLedgers,
+      migration009FiniteMenu,
+      migration010GameEndings,
+      migration011ColonistMemoryFoundation,
+      migration012CastGeneration,
+      migration013DiaryCompressionQueue,
+    ]) {
+      migration.up(db);
+      db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        'test',
+      );
+    }
+  }
+
+  function columns(db: ReturnType<typeof openDb>, table: string): Record<string, string | null> {
+    return (
+      db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; dflt_value: string }[]
+    ).reduce((acc, c) => ({ ...acc, [c.name]: c.dflt_value }), {} as Record<string, string | null>);
+  }
+
+  function seedSchema13Game(db: ReturnType<typeof openDb>): void {
+    db.prepare(
+      `INSERT INTO games (id, name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
+       VALUES (1, 'Legacy', 'x', 1, 'active', 9, 3, 'evening', 13, '{"scheduler":4}')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO colonists (id, game_id, name, age, pronouns, sociability, presence_json, job, wage_rate,
+                              traits_json, mood, cash, intoxication, backstory, bio_facts_json)
+       VALUES (1, 1, 'Okafor', 30, 'they/them', 50, '{"present":false,"departsAfterTick":null}',
+               'hauler', 18, '[]', 0, 40, 0, '', '[]')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tavern (game_id, cash, reputation, revenue_today, drinks_today) VALUES (1, 200, 0, 0, 0)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO economy (game_id, wage_index, supply_cost_index, active_shoves_json)
+       VALUES (1, 1, 1, '[]')`,
+    ).run();
+    db.prepare(`INSERT INTO player (game_id, name, backstory) VALUES (1, 'Keeper', '')`).run();
+    db.prepare(
+      `INSERT INTO relationships (game_id, source_id, target_id, affinity, romance, note, kind)
+       VALUES (1, 1, 0, 45, 5, NULL, 'friends')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO beats (game_id, day, tick, seed_id, participants_json, status)
+       VALUES (1, 9, 4, 'price-complaint', '[1]', 'awaiting_input')`,
+    ).run();
+    const insertFollowup = db.prepare(
+      `INSERT INTO followups (game_id, hint, participants_json, earliest_day, expires_day, status)
+       VALUES (1, ?, '[1]', ?, ?, ?)`,
+    );
+    insertFollowup.run('no expiry', 5, null, 'live');
+    insertFollowup.run('has expiry', 6, 20, 'live');
+    insertFollowup.run('already consumed', 3, null, 'consumed');
+  }
+
+  it('adds the contract columns with Phase 3-preserving defaults and the follow-up index', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    expect(columns(db, 'beats')).toMatchObject({
+      mode: "'decision'",
+      class: null,
+      followup_id: null,
+    });
+    expect(columns(db, 'followups')).toMatchObject({
+      created_day: '0',
+      source_beat_id: null,
+      consumed_beat_id: null,
+    });
+    expect(columns(db, 'relationships')['kind_since_day']).toBe('0');
+    expect(columns(db, 'tavern')['beat_budget_today']).toBe('3');
+    expect(columns(db, 'economy')['colony_event_history_json']).toBe("'[]'");
+    const indexed = (
+      db.prepare('PRAGMA index_info(idx_followups_game_status)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(indexed).toEqual(['game_id', 'status']);
+  });
+
+  it('upgrades a schema-13 game: backfills expires_day, defaults the rest, keeps every row', () => {
+    const db = openDb(':memory:');
+    migrateThroughSchema13(db);
+    seedSchema13Game(db);
+    const before = {
+      journal: db.prepare('SELECT * FROM journal').all(),
+      rng: db.prepare('SELECT rng_positions_json FROM games').all(),
+    };
+
+    runMigrations(db);
+    runMigrations(db); // idempotent
+
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 14').all()).toEqual([
+      { version: 14 },
+    ]);
+    expect(db.prepare('SELECT schema_version FROM games WHERE id = 1').get()).toEqual({
+      schema_version: CURRENT_SCHEMA_VERSION,
+    });
+    expect((db.prepare('SELECT MAX(version) AS v FROM migrations').get() as { v: number }).v).toBe(
+      CURRENT_SCHEMA_VERSION,
+    );
+    expect({
+      journal: db.prepare('SELECT * FROM journal').all(),
+      rng: db.prepare('SELECT rng_positions_json FROM games').all(),
+    }).toEqual(before);
+
+    // `expires_day = earliest_day + 7` only where it was null (even for non-live rows).
+    const followups = listFollowups(db, 1);
+    expect(followups.map((f) => [f.hint, f.status, f.expiresDay, f.createdDay])).toEqual([
+      ['no expiry', 'live', 12, 0],
+      ['has expiry', 'live', 20, 0],
+      ['already consumed', 'consumed', 10, 0],
+    ]);
+    expect(followups.every((f) => f.sourceBeatId === null && f.consumedBeatId === null)).toBe(true);
+
+    const beat = getBeat(db, 1)!;
+    expect([beat.mode, beat.class, beat.followupId, beat.status]).toEqual([
+      'decision',
+      null,
+      null,
+      'awaiting_input',
+    ]);
+
+    const snapshot = loadGame(db, 1)!;
+    expect(snapshot.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(snapshot.tavern.beatBudgetToday).toBe(3);
+    expect(snapshot.economy.colonyEventHistory).toEqual([]);
+    expect(snapshot.relationships).toEqual([
+      {
+        sourceId: 1,
+        targetId: 0,
+        affinity: 45,
+        romance: 5,
+        note: null,
+        kind: 'friends',
+        kindSinceDay: 0,
+      },
+    ]);
+  });
+
+  it('round-trips beat and follow-up fields written under the new columns', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    seedSchema13Game(db);
+    db.prepare(
+      `UPDATE beats SET mode = 'window', class = 'colonist_colonist', followup_id = 2 WHERE id = 1`,
+    ).run();
+    db.prepare(
+      `UPDATE followups SET created_day = 8, source_beat_id = 1, consumed_beat_id = 1 WHERE id = 2`,
+    ).run();
+    const beat = getBeat(db, 1)!;
+    expect([beat.mode, beat.class, beat.followupId]).toEqual(['window', 'colonist_colonist', 2]);
+    const followup = listFollowups(db, 1).find((f) => f.id === 2)!;
+    expect([followup.createdDay, followup.sourceBeatId, followup.consumedBeatId]).toEqual([
+      8, 1, 1,
+    ]);
+  });
+
+  it('rolls back atomically on failure and applies cleanly afterward', () => {
+    const db = openDb(':memory:');
+    migrateThroughSchema13(db);
+    seedSchema13Game(db);
+    db.exec('CREATE INDEX idx_followups_game_status ON followups (hint)'); // collides with 014
+
+    expect(() => runMigrations(db)).toThrow(/idx_followups_game_status already exists/);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 14').get()).toBeUndefined();
+    expect(Object.keys(columns(db, 'beats'))).not.toContain('mode');
+    expect(Object.keys(columns(db, 'followups'))).not.toContain('created_day');
+    expect(Object.keys(columns(db, 'economy'))).not.toContain('colony_event_history_json');
+    expect(db.prepare('SELECT expires_day FROM followups WHERE id = 1').get()).toEqual({
+      expires_day: null,
+    });
+    expect(db.prepare('SELECT schema_version FROM games WHERE id = 1').get()).toEqual({
+      schema_version: 13,
+    });
+
+    db.exec('DROP INDEX idx_followups_game_status');
+    runMigrations(db);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 14').all()).toEqual([
+      { version: 14 },
+    ]);
+    expect(db.prepare('SELECT expires_day FROM followups WHERE id = 1').get()).toEqual({
+      expires_day: 12,
+    });
   });
 });

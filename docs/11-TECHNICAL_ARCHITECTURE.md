@@ -150,3 +150,26 @@ game.day − 1`; `GET /api/games/:id/journal?day=N` returns one day's lines; the
   colonist, otherwise the latest `colonist_arrived` journal day (`lastArrivalDays`), else null. The
   response schema is `.strict()` so a stray cash/mood/affinity/diary field fails the boundary. The
   shared journal index (`game_id, id`) is sufficient at day 30; no index migration was added.
+- 2026-12-25 — Phase 4 Step 0 accepted these runtime and API additions (`PHASE_4_IMPLEMENTATION_PLAN.md`):
+  - **Per-tick protocol.** `advance` runs the sim tick, then `planBeatForTick` (pure scheduler in
+    `narrator/scheduler.ts`, rolls supplied by the caller, pacing data in `content/pacing.ts`), and one
+    transaction commits the tick, the fired beat (status `narrating`, with class, mode, participants,
+    brief, and follow-up link), any follow-up consumption, and RNG positions. `planEvening` draws the
+    evening's beat budget at close, game creation, and cast finalize and creates no beat row. Narration
+    starts only after commit and is tracked in `inFlight.ts`.
+  - **Window/closing protocol.** A `window_open` beat does not block `advance`. Advancing with one open
+    runs the tick, moves the beat to `closing`, and commits in one transaction; closing narration then
+    starts after commit. `closeDay` with an open window answers `beat_pending` (defensive). Intervention
+    reuses `POST /api/games/:id/act` and the existing resolution runner (`08`). `findLiveBeat` blocks on
+    `narrating`, `opening_failed`, `awaiting_input`, `resolving`, `closing`, and `closing_failed`;
+    `findOpenWindow` returns the open window. `POST /retry-beat` retries `opening_failed` and
+    `closing_failed`. Crash recovery re-runs `narrating`/`closing` lazily, reverts `resolving` to
+    `awaiting_input`, and waits for explicit retry on the two failed states.
+  - **API.** `pendingBeatView` gains `mode` and the three new statuses; `GET /api/games/:id` and
+    `GET /beat` return the live beat, otherwise the open window. The game view gains
+    `colonyBulletin: { headline, effects } | null`. New route `POST /api/backstory/draft { playerName,
+concept }` → 200 `{ backstory }` or 502 `{ error: 'ai_unavailable' }`, validated by shared schemas.
+  - **Config.** `draft_player_backstory` joins the required startup task list and `config.example.json`
+    (six required tasks). Model names stay in config files only.
+  - **Module placement** is unchanged: the colony catalog and seeds are content passed in as data; the
+    sim imports nothing.

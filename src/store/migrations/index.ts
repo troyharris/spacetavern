@@ -12,6 +12,7 @@ import { migration010GameEndings } from './010-game-endings.js';
 import { migration011ColonistMemoryFoundation } from './011-colonist-memory-foundation.js';
 import { migration012CastGeneration } from './012-cast-generation.js';
 import { migration013DiaryCompressionQueue } from './013-diary-compression-queue.js';
+import { migration014DramaFoundation } from './014-drama-foundation.js';
 
 export interface Migration {
   version: number;
@@ -34,6 +35,7 @@ const MIGRATIONS: Migration[] = [
   migration011ColonistMemoryFoundation,
   migration012CastGeneration,
   migration013DiaryCompressionQueue,
+  migration014DramaFoundation,
 ];
 
 /** The one authoritative application schema version used by migrations and new games. */

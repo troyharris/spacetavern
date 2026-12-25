@@ -70,7 +70,15 @@ export function runOffscreenDay(
     const key = `${source}>${target}`;
     let edge = byKey.get(key);
     if (!edge) {
-      edge = { source, target, affinity: 0, romance: 0, note: null, kind: 'neutral' };
+      edge = {
+        source,
+        target,
+        affinity: 0,
+        romance: 0,
+        note: null,
+        kind: 'neutral',
+        kindSinceDay: 0,
+      };
       byKey.set(key, edge);
       relationships.push(edge);
     }

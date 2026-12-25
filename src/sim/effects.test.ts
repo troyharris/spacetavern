@@ -40,9 +40,18 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
       },
     ],
     relationships: [
-      { source: 0, target: 1, affinity: 95, romance: 98, note: null, kind: 'neutral' as const },
+      {
+        kindSinceDay: 0,
+        source: 0,
+        target: 1,
+        affinity: 95,
+        romance: 98,
+        note: null,
+        kind: 'neutral' as const,
+      },
     ],
     tavern: {
+      beatBudgetToday: 3,
       cash: 200,
       reputation: 8,
       revenueToday: 0,
@@ -68,7 +77,7 @@ function baseState(overrides: Partial<SimState> = {}): SimState {
         pendingRestock: 0,
       },
     ],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
     ...overrides,
   };
 }
@@ -110,6 +119,7 @@ describe('applyEffects — relationship_delta', () => {
       romance: 0,
       note: null,
       kind: 'neutral',
+      kindSinceDay: 0,
     });
   });
 });
@@ -243,6 +253,7 @@ describe('applyEffects — update_relationship_note', () => {
       romance: 0,
       note: 'first impression',
       kind: 'neutral' as const,
+      kindSinceDay: 0,
     });
   });
 });
@@ -443,7 +454,7 @@ describe('applyEffects — inventory_delta', () => {
   it('uses the supply-cost-indexed unit cost', () => {
     const state = {
       ...stockedState(5),
-      economy: { wageIndex: 1, supplyCostIndex: 1.5, activeShoves: [] },
+      economy: { wageIndex: 1, supplyCostIndex: 1.5, activeShoves: [], colonyEventHistory: [] },
     };
     const r = applyEffects(state, [{ type: 'inventory_delta', itemKey: 'swill', amount: -2 }]);
     expect(r.state.tavern.costOfGoodsToday).toBe(6);

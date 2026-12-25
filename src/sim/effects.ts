@@ -72,7 +72,15 @@ function findOrCreateRelationship(
   if (index >= 0) return { relationships, index };
   const next = [
     ...relationships,
-    { source, target, affinity: 0, romance: 0, note: null, kind: 'neutral' as const },
+    {
+      source,
+      target,
+      affinity: 0,
+      romance: 0,
+      note: null,
+      kind: 'neutral' as const,
+      kindSinceDay: 0,
+    },
   ];
   return { relationships: next, index: next.length - 1 };
 }

@@ -1,6 +1,6 @@
 # 15 — Implementation Roadmap
 
-Status: Active v0.6 (Phases 1–3 complete; Phase 4 next)
+Status: Active v0.7 (Phases 1–3 complete; Phase 4 in progress)
 
 Phases are sequential, each with a demoable outcome and explicit exit criteria. No phase starts until the previous phase's exit criteria pass. Estimates are deliberately omitted — phases are scoped by _doneness_, not dates; a solo dev with AI agents should treat each phase as a stretch of focused sessions.
 
@@ -37,6 +37,8 @@ Cast generation task (25 colonists, validated), off-screen daily simulation, mem
 **Exit:** a 30-day headless game holds bounded prompt sizes and coherent hot context; generation passes validation across ≥20 consecutive casts; performance stays snappy.
 
 ## Phase 4 — The drama (full event system)
+
+**Status: In progress — contract accepted 2026-12-25 (Step 0).** Contracts and session boundaries are in `PHASE_4_IMPLEMENTATION_PLAN.md`; implementation starts at Step 1 and proceeds in order. The Phase 3 live cast eval is still pending (keeper-run, recorded in `playtests/PHASE_3_CLOSEOUT.md`) and is not a Phase 4 prerequisite.
 
 Complete taxonomy from `07`: global colony events with economy shoves, tavern decisions, colonist↔colonist beats with intervention windows, follow-ups, ~20 authored seeds, class mixing and pacing polish. Romance arcs to `partners`. AI-drafted backstories.
 
@@ -75,3 +77,4 @@ Required-AI setup/error polish, AI-status chip, accessibility baseline, settings
 - 2026-08-08 — Phase 1 playtests did not call for cast breadth before stakes. The documented
   order stands: Phase 2 economy next, then Phase 3 cast and memory breadth.
 - 2026-12-08 — Phase 3 Step 0 published the accepted contracts into `03`–`05`, `06`–`14`, ADR-0005, and ADR-0007, and moved the resolved open questions out of `OPEN_QUESTIONS.md`. Phase 2's closeout (`playtests/PHASE_2_CLOSEOUT.md`, verdict Pass) is the entry gate.
+- 2026-12-25 — Phase 4 Step 0 published the accepted contracts into `03`–`14`, the glossary, ADR-0005, and `OPEN_QUESTIONS.md` (six questions resolved). Phase 3's closeout (`playtests/PHASE_3_CLOSEOUT.md`, verdict Pass) is the entry gate.

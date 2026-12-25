@@ -159,3 +159,22 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
   injected failure → reopen → resume equals an uninterrupted run. `fixtureCompat.test.ts` runs the
   schema-10 `phase2.db` (mid-evening, pending-summary, and finished games) to the current schema,
   plays and closes days, resumes the pending summary once, and reopens.
+- 2026-12-25 — Phase 4 Step 0 accepted the Phase 4 gates (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 11):
+  - **Economy gate 6 (colony-event survival)** with the real catalog (`06`); gates 1–5 run unchanged with
+    no events, for both cast sources.
+  - **30-day drama run** (network-free, ≥ 20 seeds, real orchestrator, fixture AI): evenings fire ≤
+    their budget with a mean in [2.2, 3.6]; no decision beat on the tick after another; adjacent
+    scheduler beats share a class in ≤ 25% of pairs; each of the five classes is ≥ 3% of beats; no
+    follow-up lives past expiry, ≥ 50% of those scheduled by day 23 are consumed, the live count never
+    exceeds 5; ≥ 90% of seeds see a colony event, with a `colony-news` beat on ≥ 80% of event days; a
+    scripted romance sub-run reaches `lovers` and then `partners` 7+ days later, refusing an early
+    step (`too_soon`) and a third party (`already_committed`); all prompts stay within
+    `PROMPT_BUDGET_CHARS`; two runs from one seed give identical journals. Phase 3 colony gates and
+    performance ceilings hold unchanged.
+  - **Canonical fixtures grow monotonically** to the four Phase 1 scenarios plus six: the brawl window,
+    the intervention, the missing crate, the company rep, the romance landing, and the supply ship.
+  - **Layer 4.** `npm run evals -- --suite contract` reports first-pass and after-retry validity per
+    task; the target is ≥ 95% first-pass for `narrate_beat` (all four variants), `resolve_player_action`,
+    `daily_summary`, and `draft_player_backstory`. Keeper-run at Step 11; costs money; never in CI.
+  - **Goldens.** The sim golden moves only if a step changes starter-evening output (it should not); each
+    re-bless lists the files and why. The migration corpus adds a schema-13 `phase3.db` in Step 10.

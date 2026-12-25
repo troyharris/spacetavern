@@ -56,6 +56,8 @@ export interface SimRelationship {
   note: string | null;
   /** Derived from thresholds and stored for prompt clarity (docs/05). */
   kind: SimRelationshipKind;
+  /** Day the current kind began (docs/05); 0 until a kind changes. Not yet maintained. */
+  kindSinceDay: number;
 }
 
 export interface SimTavern {
@@ -75,6 +77,8 @@ export interface SimTavern {
   insolvencySinceDay: number | null;
   /** Unprompted player actions taken this evening; reset by end-of-day (docs/08). */
   unpromptedActionsToday: number;
+  /** The evening's drawn beat budget (docs/07); carried, not yet read. */
+  beatBudgetToday: number;
 }
 
 export interface SimMenuItem {
@@ -103,6 +107,8 @@ export interface SimEconomy {
   wageIndex: number;
   supplyCostIndex: number;
   activeShoves: SimEconomyShove[];
+  /** The last colony events rolled, newest last (docs/03); carried, not yet written. */
+  colonyEventHistory: { day: number; eventId: string }[];
 }
 
 /** Immutable accounting closure for one completed tavern day (docs/06, docs/10). */

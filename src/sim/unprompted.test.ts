@@ -11,6 +11,7 @@ function stateWithCount(count: number): SimState {
     colonists: [],
     relationships: [],
     tavern: {
+      beatBudgetToday: 3,
       cash: 100,
       reputation: 0,
       revenueToday: 0,
@@ -25,7 +26,7 @@ function stateWithCount(count: number): SimState {
       unpromptedActionsToday: count,
     },
     menu: [],
-    economy: { wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
+    economy: { colonyEventHistory: [], wageIndex: 1, supplyCostIndex: 1, activeShoves: [] },
   };
 }
 
