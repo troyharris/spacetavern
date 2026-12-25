@@ -1,7 +1,14 @@
 import type Database from 'better-sqlite3';
 
+export interface DiaryColonistRef {
+  id: number;
+  name: string;
+}
+
 export interface PendingSummaryRequest {
   daySlice: string;
+  /** Colonists eligible for a nightly diary line (docs/09 Contract 6). Old rows read as `[]`. */
+  diaryColonists: DiaryColonistRef[];
 }
 
 export interface PendingSummaryRow {
@@ -22,12 +29,18 @@ interface DbRow {
   journal_id: number | null;
 }
 
+function parseRequest(json: string): PendingSummaryRequest {
+  // Rows written before Phase 3 Step 7 have no `diaryColonists`; they read as an empty list.
+  const parsed = JSON.parse(json) as { daySlice: string; diaryColonists?: DiaryColonistRef[] };
+  return { daySlice: parsed.daySlice, diaryColonists: parsed.diaryColonists ?? [] };
+}
+
 function fromDb(row: DbRow): PendingSummaryRow {
   return {
     gameId: row.game_id,
     day: row.day,
     tick: row.tick,
-    request: JSON.parse(row.request_json) as PendingSummaryRequest,
+    request: parseRequest(row.request_json),
     status: row.status,
     journalId: row.journal_id,
   };

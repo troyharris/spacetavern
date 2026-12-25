@@ -216,3 +216,15 @@ A game is exportable by copying one file (or a `VACUUM INTO` snapshot from the U
   rows exist only after finalize, so `loadGame` must not be called for a generating game (the server
   answers 409 `game_generating` for every route except the two setup routes). The `cast` RNG stream's
   position is stored at creation; finalize resumes from it for the day-1 beat draw and saves the result.
+- 2026-12-24 — Phase 3 Step 7 implemented migration 013 `diary-compression-queue`:
+  `pending_diary_compressions(game_id, colonist_id, requested_day, through_day, request_json, status
+'pending'|'failed'|'complete', created_at, completed_at, PRIMARY KEY (game_id, colonist_id,
+requested_day))`. The summary-success transaction (and nothing else) appends diary entries, creates
+  `diaries` rows lazily, resets last night's `failed` rows to `pending`, and inserts a row for any
+  diary over 800 words that has no `pending`/`failed` row. `pending_day_summaries.request_json` gains
+  `diaryColonists`; old rows read it as `[]` (no schema change). Applying a compression is one
+  transaction (diary rewrite, row `complete`, `diary_compressed` journal, AI log) guarded by
+  `compressed_through_day < throughDay`. Bookkeeping journal types added: `diary_entry_added`,
+  `diary_line_rejected { colonistId | null, reason }`, `diary_compressed`; none is in the player-facing
+  allowlist, and `renderJournalLine` returns `''` for them. `diary_compressed` is journaled on the
+  requested (closed) day at the closing tick.

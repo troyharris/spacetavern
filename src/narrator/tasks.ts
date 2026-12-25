@@ -2,6 +2,7 @@ import type { AiClient, AttemptRecord } from '../ai/client.js';
 import { WORLD_BIBLE } from '../content/world-bible.js';
 import type { SimEffect } from '../sim/effects.js';
 import {
+  COMPRESS_DIARY_JSON_SCHEMA,
   DAILY_SUMMARY_JSON_SCHEMA,
   GENERATE_COLONIST_JSON_SCHEMA,
   NARRATE_BEAT_JSON_SCHEMA,
@@ -16,6 +17,18 @@ import {
   type CastBatchRequest,
   type ValidatedBatchColonist,
 } from './castBatch.js';
+import {
+  compressDiarySystemPrompt,
+  compressDiaryUserPrompt,
+  dailySummarySystemPrompt,
+  dailySummaryUserPrompt,
+  validateCompressDiary,
+  validateDailySummary,
+  type AcceptedDiaryLine,
+  type CompressDiaryRequest,
+  type DiaryColonistRef,
+  type RejectedDiaryLine,
+} from './diary.js';
 import { validateAiResponse, type ValidationContext, type ValidationReport } from './validate.js';
 
 // The three slice AI tasks (docs/09 task table): narrate_beat, resolve_player_action,
@@ -196,42 +209,103 @@ export async function resolvePlayerAction(
   };
 }
 
-export async function dailySummary(client: AiClient, daySlice: string): Promise<TaskResult> {
-  const system = `${WORLD_BIBLE}\n\nTask: daily_summary — write a short in-fiction recap of the day below, styled as a page from the tavern-keeper's log. No effects; this task never changes state, only tells what already happened.`;
-  const user = `Today's journal:\n${daySlice}`;
-  const ctx: ValidationContext = {
-    task: 'daily_summary',
-    presentColonistIds: [],
-    allColonistIds: [],
-    participants: [],
-  };
+export type DailySummaryTaskResult =
+  | {
+      outcome: 'ok';
+      narration: string;
+      effects: [];
+      diaryLines: AcceptedDiaryLine[];
+      rejectedDiaryLines: RejectedDiaryLine[];
+      model: string;
+      latencyMs: number;
+      requestSystem: string;
+      requestUser: string;
+      attempts: AttemptRecord[];
+    }
+  | { outcome: 'failed'; requestSystem: string; requestUser: string; attempts: AttemptRecord[] };
 
-  const validated = await runValidatedTask(
-    client,
-    'daily_summary',
+/** daily_summary (docs/09 Contract 6): narration plus validated private diary lines. */
+export async function dailySummary(
+  client: AiClient,
+  daySlice: string,
+  diaryColonists: readonly DiaryColonistRef[] = [],
+): Promise<DailySummaryTaskResult> {
+  const system = dailySummarySystemPrompt();
+  const user = dailySummaryUserPrompt(daySlice, diaryColonists);
+
+  const result = await client.completeTask({
+    task: 'daily_summary',
     system,
     user,
-    DAILY_SUMMARY_JSON_SCHEMA,
-    ctx,
-  );
-  if (validated.outcome === 'ok') {
+    jsonSchema: DAILY_SUMMARY_JSON_SCHEMA,
+    validate: (text) => {
+      const v = validateDailySummary(text, diaryColonists);
+      return v.outcome === 'ok'
+        ? { ok: true }
+        : { ok: false, errorReport: v.reason, validationReport: { failReason: v.reason } };
+    },
+  });
+  const validated =
+    result.outcome === 'ok' ? validateDailySummary(result.text, diaryColonists) : null;
+  if (result.outcome !== 'ok' || validated?.outcome !== 'ok') {
     return {
-      outcome: 'ok',
-      narration: validated.narration,
-      effects: [],
-      report: validated.report,
-      model: validated.model,
-      latencyMs: validated.latencyMs,
+      outcome: 'failed',
       requestSystem: system,
       requestUser: user,
-      attempts: validated.attempts,
+      attempts: result.attempts,
     };
   }
   return {
-    outcome: 'failed',
+    outcome: 'ok',
+    narration: validated.narration,
+    effects: [],
+    diaryLines: validated.lines,
+    rejectedDiaryLines: validated.rejected,
+    model: result.model,
+    latencyMs: result.latencyMs,
     requestSystem: system,
     requestUser: user,
-    attempts: validated.attempts,
+    attempts: result.attempts,
+  };
+}
+
+export type CompressDiaryTaskResult =
+  | {
+      outcome: 'ok';
+      opening: string;
+      model: string;
+      latencyMs: number;
+      attempts: AttemptRecord[];
+    }
+  | { outcome: 'failed'; attempts: AttemptRecord[] };
+
+/** compress_diary (docs/09 Contract 6): background maintenance; failure never touches the story. */
+export async function compressDiary(
+  client: AiClient,
+  request: CompressDiaryRequest,
+): Promise<CompressDiaryTaskResult> {
+  const result = await client.completeTask({
+    task: 'compress_diary',
+    system: compressDiarySystemPrompt(),
+    user: compressDiaryUserPrompt(request),
+    jsonSchema: COMPRESS_DIARY_JSON_SCHEMA,
+    validate: (text) => {
+      const v = validateCompressDiary(text);
+      return v.outcome === 'ok'
+        ? { ok: true }
+        : { ok: false, errorReport: v.reason, validationReport: { failReason: v.reason } };
+    },
+  });
+  const validated = result.outcome === 'ok' ? validateCompressDiary(result.text) : null;
+  if (result.outcome !== 'ok' || validated?.outcome !== 'ok') {
+    return { outcome: 'failed', attempts: result.attempts };
+  }
+  return {
+    outcome: 'ok',
+    opening: validated.opening,
+    model: result.model,
+    latencyMs: result.latencyMs,
+    attempts: result.attempts,
   };
 }
 

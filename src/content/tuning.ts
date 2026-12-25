@@ -56,3 +56,8 @@ export const MENU_ITEMS: readonly MenuItemTuning[] = [
     startingStock: 8,
   },
 ];
+
+// Diaries (docs/05, docs/09 Contract 6). A diary (opening + entries) over DIARY_MAX_WORDS queues a
+// background compression that keeps the newest DIARY_KEEP_RECENT_WORDS verbatim.
+export const DIARY_MAX_WORDS = 800;
+export const DIARY_KEEP_RECENT_WORDS = 400;

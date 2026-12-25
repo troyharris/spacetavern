@@ -181,9 +181,34 @@ export const RESOLVE_PLAYER_ACTION_JSON_SCHEMA = responseSchema(
   ['narration', 'stance', 'effects'],
 );
 
+// daily_summary (docs/09 Contract 6): narration plus at most one private diary line per eligible
+// colonist. This task has its own parser (narrator/diary.ts); it does not use the shared envelope,
+// which would silently strip `diaryLines`.
+export const DIARY_LINE_MAX_CHARS = 280;
+export const DIARY_OPENING_MAX_CHARS = 900;
+
 export const DAILY_SUMMARY_JSON_SCHEMA = responseSchema(
-  { narration: narrationJsonSchema, effects: { type: 'array', maxItems: 0 } },
-  ['narration', 'effects'],
+  {
+    narration: narrationJsonSchema,
+    effects: { type: 'array', maxItems: 0 },
+    diaryLines: {
+      type: 'array',
+      items: responseSchema(
+        {
+          colonistId: { type: 'integer' },
+          text: { type: 'string', minLength: 1, maxLength: DIARY_LINE_MAX_CHARS },
+        },
+        ['colonistId', 'text'],
+      ),
+    },
+  },
+  ['narration', 'effects', 'diaryLines'],
+);
+
+// compress_diary (docs/09 Contract 6): one colonist's older diary span folded into an opening.
+export const COMPRESS_DIARY_JSON_SCHEMA = responseSchema(
+  { opening: { type: 'string', minLength: 1, maxLength: DIARY_OPENING_MAX_CHARS } },
+  ['opening'],
 );
 
 // generate_colonist (docs/09, Phase 3 Contract 8): one batch of 5 colonists. The AI supplies only

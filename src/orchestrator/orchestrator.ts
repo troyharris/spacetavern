@@ -10,6 +10,7 @@ import {
   TICKS_PER_EVENING,
 } from '../content/tuning.js';
 import { buildDaySlice } from '../narrator/daySlice.js';
+import { diaryEligibleColonists, diaryOverflows, planDiaryCompression } from '../narrator/diary.js';
 import { dailySummary } from '../narrator/tasks.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import { createRng } from '../sim/rng.js';
@@ -18,6 +19,12 @@ import { openManagedDay, replaceManagementPlan } from '../sim/management.js';
 import { runTick } from '../sim/tick.js';
 import type { SimManagementPlanLine, SimState } from '../sim/types.js';
 import { insertDailyLedger } from '../store/dailyLedgerRepo.js';
+import {
+  hasOpenCompression,
+  insertCompression,
+  resetFailedCompressions,
+} from '../store/compressionRepo.js';
+import { getDiary, saveDiary } from '../store/diaryRepo.js';
 import {
   appendJournal,
   createGame,
@@ -37,6 +44,7 @@ import {
   getSummaryWork,
   markPendingSummaryFailed,
   retryPendingSummary,
+  type PendingSummaryRequest,
   type PendingSummaryRow,
 } from '../store/pendingSummaryRepo.js';
 import {
@@ -52,6 +60,7 @@ import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import { getInFlightSummaryWork, trackSummaryWork } from './inFlight.js';
 import { appendAttemptLogs } from './aiLogging.js';
 import { startCastGeneration } from './castGeneration.js';
+import { startDiaryCompression, type DiaryCompressionHooks } from './diaryCompression.js';
 
 // The only writer (docs/11): owns the tick protocol, the beat lifecycle (via beats.ts), and the
 // day cycle. AI calls happen OUTSIDE transactions throughout (docs/10).
@@ -231,15 +240,22 @@ export function advance(
   };
 }
 
-function loadDaySlice(db: Database.Database, gameId: number, day: number, seed: number): string {
-  return buildDaySlice(
-    listJournalForDay(db, gameId, day).map((row) => ({
-      day: row.day,
-      tick: row.tick,
-      payload: journalPayload.parse(row.payload),
-    })),
-    seed,
-  );
+function loadDaySummaryRequest(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+  seed: number,
+  colonists: readonly { id: number; name: string }[],
+): PendingSummaryRequest {
+  const rows = listJournalForDay(db, gameId, day).map((row) => ({
+    day: row.day,
+    tick: row.tick,
+    payload: journalPayload.parse(row.payload),
+  }));
+  return {
+    daySlice: buildDaySlice(rows, seed),
+    diaryColonists: diaryEligibleColonists(rows, colonists),
+  };
 }
 
 /**
@@ -248,6 +264,8 @@ function loadDaySlice(db: Database.Database, gameId: number, day: number, seed: 
  * game marks `phase: 'closed'`. Schedules the next evening's beat while it's here (docs/07).
  */
 export interface CloseDayHooks {
+  /** Test-only seams inside the background diary compression runner. */
+  diaryCompression?: DiaryCompressionHooks;
   /** Test-only rollback injection immediately before the immutable ledger insert. */
   beforeLedgerPersistence?: () => void;
   /** Test-only rollback injection immediately after the immutable ledger insert. */
@@ -258,13 +276,75 @@ export interface CloseDayHooks {
   beforeFinalize?: () => void;
 }
 
+/**
+ * Part of the summary-success transaction (docs/09 Contract 6): journals rejected and accepted
+ * diary lines, appends accepted lines to the diaries, resets last night's failed compressions, and
+ * queues a compression for any diary now over DIARY_MAX_WORDS that has none open.
+ */
+function persistDiaryLines(
+  db: Database.Database,
+  pending: PendingSummaryRow,
+  summary: Extract<Awaited<ReturnType<typeof dailySummary>>, { outcome: 'ok' }>,
+): void {
+  resetFailedCompressions(db, pending.gameId);
+  const entries = [
+    ...summary.rejectedDiaryLines.map((r) => ({
+      day: pending.day,
+      tick: pending.tick,
+      type: 'diary_line_rejected' as const,
+      payload: journalPayload.parse({
+        type: 'diary_line_rejected',
+        colonistId: r.colonistId,
+        reason: r.reason,
+      }),
+    })),
+    ...summary.diaryLines.map((line) => ({
+      day: pending.day,
+      tick: pending.tick,
+      type: 'diary_entry_added' as const,
+      payload: journalPayload.parse({
+        type: 'diary_entry_added',
+        colonistId: line.colonistId,
+        day: pending.day,
+        text: line.text,
+      }),
+    })),
+  ];
+  appendJournal(db, pending.gameId, entries);
+
+  for (const line of summary.diaryLines) {
+    const existing = getDiary(db, pending.gameId, line.colonistId) ?? {
+      colonistId: line.colonistId,
+      opening: '',
+      entries: [],
+      compressedThroughDay: 0,
+      updatedDay: 0,
+    };
+    // Idempotent per day: a re-run never double-appends the same day's line.
+    const entriesNow = existing.entries.some((e) => e.day === pending.day)
+      ? existing.entries
+      : [...existing.entries, { day: pending.day, text: line.text }];
+    const diary = { ...existing, entries: entriesNow, updatedDay: pending.day };
+    saveDiary(db, pending.gameId, diary);
+    if (diaryOverflows(diary) && !hasOpenCompression(db, pending.gameId, line.colonistId)) {
+      const request = planDiaryCompression(line.colonistId, diary);
+      if (request)
+        insertCompression(db, { gameId: pending.gameId, requestedDay: pending.day, request });
+    }
+  }
+}
+
 async function runPendingDaySummary(
   db: Database.Database,
   pending: PendingSummaryRow,
   aiClient: AiClient,
   hooks: CloseDayHooks = {},
 ): Promise<boolean> {
-  const summary = await dailySummary(aiClient, pending.request.daySlice);
+  const summary = await dailySummary(
+    aiClient,
+    pending.request.daySlice,
+    pending.request.diaryColonists,
+  );
   hooks.beforeFinalize?.();
 
   if (summary.outcome === 'failed') {
@@ -323,8 +403,11 @@ async function runPendingDaySummary(
       attempts: summary.attempts,
     });
     completePendingSummary(db, pending.gameId, pending.day, journalId);
+    persistDiaryLines(db, pending, summary);
   });
   commit();
+  // Background maintenance starts only after the summary is durable, and is never awaited.
+  startDiaryCompression(db, pending.gameId, aiClient, hooks.diaryCompression);
   return true;
 }
 
@@ -423,7 +506,13 @@ export async function closeDay(
       tick: snapshot.tick,
       // Build this only after the deterministic close rows exist, so the durable retry request
       // contains the exact ledger facts that were committed alongside it.
-      request: { daySlice: loadDaySlice(db, gameId, snapshot.day, snapshot.seed) },
+      request: loadDaySummaryRequest(
+        db,
+        gameId,
+        snapshot.day,
+        snapshot.seed,
+        endOfDayResult.state.colonists,
+      ),
     });
   });
   commit1();
@@ -552,6 +641,9 @@ export function runStartupIntegrityCheck(
   }
   resumeStuckBeatIfNeeded(db, gameId, aiClient);
   resumePendingDaySummaryIfNeeded(db, gameId, aiClient);
+  // Resume only `pending` compression rows, and only once the summary is settled: a pending summary
+  // starts the runner itself when it completes (docs/11). `failed` rows wait for the nightly reset.
+  if (!findPendingSummary(db, gameId)) startDiaryCompression(db, gameId, aiClient);
 }
 
 export { getPendingBeat, letItPass, resolveBeat, retryBeatNarration } from './beats.js';

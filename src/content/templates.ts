@@ -245,6 +245,9 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'relationship_kind_changed':
     case 'offscreen_day_simulated':
     case 'cast_batch_generated':
+    case 'diary_entry_added':
+    case 'diary_line_rejected':
+    case 'diary_compressed':
     case 'beat_created':
     case 'beat_expired':
     case 'ai_task_failed':

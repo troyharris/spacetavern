@@ -282,9 +282,37 @@ export const castGeneratedPayload = z.object({
   colonists: z.array(z.object({ id: z.number().int(), name: z.string(), job: z.string() })),
 });
 
+// Diaries (docs/09 Contract 6): all bookkeeping, never player-facing (keeper decision 1).
+export const diaryEntryAddedPayload = z.object({
+  type: z.literal('diary_entry_added'),
+  colonistId: z.number().int(),
+  day: z.number().int().positive(),
+  text: z.string(),
+});
+
+export const diaryLineRejectedPayload = z.object({
+  type: z.literal('diary_line_rejected'),
+  colonistId: z.number().int().nullable(),
+  reason: z.string(),
+});
+
+export const diaryCompressedPayload = z.object({
+  type: z.literal('diary_compressed'),
+  colonistId: z.number().int(),
+  throughDay: z.number().int().positive(),
+  wordsBefore: z.number().int().nonnegative(),
+  wordsAfter: z.number().int().nonnegative(),
+});
+
 export const aiTaskFailedPayload = z.object({
   type: z.literal('ai_task_failed'),
-  task: z.enum(['narrate_beat', 'resolve_player_action', 'daily_summary', 'generate_colonist']),
+  task: z.enum([
+    'narrate_beat',
+    'resolve_player_action',
+    'daily_summary',
+    'generate_colonist',
+    'compress_diary',
+  ]),
   beatId: z.number().int().nullable().optional(),
   message: z.string(),
 });
@@ -360,6 +388,9 @@ export const journalPayload = z.discriminatedUnion('type', [
   beatOpenedPayload,
   castBatchGeneratedPayload,
   castGeneratedPayload,
+  diaryEntryAddedPayload,
+  diaryLineRejectedPayload,
+  diaryCompressedPayload,
   aiTaskFailedPayload,
   playerActedPayload,
   beatResolvedPayload,
@@ -401,6 +432,9 @@ export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
 export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;
 export type CastBatchGeneratedPayload = z.infer<typeof castBatchGeneratedPayload>;
 export type CastGeneratedPayload = z.infer<typeof castGeneratedPayload>;
+export type DiaryEntryAddedPayload = z.infer<typeof diaryEntryAddedPayload>;
+export type DiaryLineRejectedPayload = z.infer<typeof diaryLineRejectedPayload>;
+export type DiaryCompressedPayload = z.infer<typeof diaryCompressedPayload>;
 export type AiTaskFailedPayload = z.infer<typeof aiTaskFailedPayload>;
 export type PlayerActedPayload = z.infer<typeof playerActedPayload>;
 export type BeatResolvedPayload = z.infer<typeof beatResolvedPayload>;

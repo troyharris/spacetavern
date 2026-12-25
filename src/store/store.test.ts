@@ -137,6 +137,7 @@ describe('migrations', () => {
       { version: 10, name: 'game-endings' },
       { version: 11, name: 'colonist-memory-foundation' },
       { version: 12, name: 'cast-generation' },
+      { version: 13, name: 'diary-compression-queue' },
     ]);
     expect(rows.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -455,7 +456,7 @@ describe('migrations', () => {
     runMigrations(db);
     const snapshot = loadGame(db, 42);
     if (!snapshot) throw new Error('expected migrated snapshot');
-    expect(snapshot.schemaVersion).toBe(12);
+    expect(snapshot.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(snapshot.status).toBe('active');
     expect(snapshot.finishedReason).toBeNull();
     expect(snapshot.finishedDay).toBeNull();
@@ -1076,5 +1077,54 @@ describe('migration 012 cast-generation', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM migrations WHERE version = 12').get()).toEqual({
       n: 1,
     });
+  });
+});
+
+describe('migration 013 diary compression queue', () => {
+  it('creates the queue with the contract key, status constraint, and no rows for legacy games', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    const columns = (
+      db.prepare('PRAGMA table_info(pending_diary_compressions)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(columns).toEqual([
+      'game_id',
+      'colonist_id',
+      'requested_day',
+      'through_day',
+      'request_json',
+      'status',
+      'created_at',
+      'completed_at',
+    ]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM pending_diary_compressions').get()).toEqual({
+      n: 0,
+    });
+    db.prepare(
+      `INSERT INTO games (id, name, created_at, seed, status, day, tick, phase, schema_version, rng_positions_json)
+       VALUES (1, 'G', 'x', 1, 'active', 1, 0, 'evening', 13, '{}')`,
+    ).run();
+    const insert = (status: string, requestedDay = 1) =>
+      db
+        .prepare(
+          `INSERT INTO pending_diary_compressions
+             (game_id, colonist_id, requested_day, through_day, request_json, status, created_at)
+           VALUES (1, 2, ?, 3, '{}', ?, 'x')`,
+        )
+        .run(requestedDay, status);
+    insert('pending');
+    expect(() => insert('pending')).toThrow(/UNIQUE|PRIMARY/); // one row per (game, colonist, day)
+    expect(() => insert('bogus', 2)).toThrow(/CHECK/);
+  });
+
+  it('upgrades a schema-12 database without touching existing rows', () => {
+    const db = openDb(':memory:');
+    runMigrations(db);
+    db.exec('DROP TABLE pending_diary_compressions; DELETE FROM migrations WHERE version = 13;');
+    runMigrations(db);
+    runMigrations(db);
+    expect(db.prepare('SELECT version FROM migrations WHERE version = 13').all()).toEqual([
+      { version: 13 },
+    ]);
   });
 });

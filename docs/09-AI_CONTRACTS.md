@@ -180,3 +180,31 @@ quote):` with opening + entries. Never shown to the player.
     is journaled once and never silently retried: neither the setup poll nor the startup check retries a
     `failed` batch; only `POST /setup/retry` does.
   - New games persist `GENERATED_CAST_DAILY_UPKEEP` (30, docs/06) as the tavern's upkeep.
+- 2026-12-24 — Phase 3 Step 7 implemented diaries (`narrator/diary.ts`, `orchestrator/diaryCompression.ts`,
+  `store/{diaryRepo,compressionRepo}.ts`, migration 013):
+  - **`daily_summary` has its own parser** (`validateDailySummary`); it does not use the shared
+    envelope. The provider schema (`DAILY_SUMMARY_JSON_SCHEMA`) requires `diaryLines`; the parser
+    treats an omitted `diaryLines` as `[]` so older fixtures and old responses still parse. Proposed
+    `effects` are ignored (the task never changes state). Line rejection reasons are
+    `unknown_colonist`, `duplicate` (the first line wins), `oversized` (> 280 chars; exactly 280 is
+    accepted), `empty`, and `malformed`. "More than 50 %" is strict: 1 of 2 invalid is tolerated, 2 of 3
+    fails the response into the retry ladder. With no eligible colonists (old rows) any supplied line
+    is invalid. Narration over 1,600 characters fails.
+  - **Eligibility** (`diaryEligibleColonists`) reads `colonist_arrived`, `colonist_turned_away`,
+    `drink_ordered`, `stock_out`, `memory_added`, `beat_created` participants, and the targets of
+    `effect_applied` (both ends of an edge, money and follow-up participants). Departures alone do not
+    count. It is computed from the day's journal inside the close transaction and frozen in
+    `pending_day_summaries.request_json`, so a resumed summary asks about the same colonists.
+  - **Diary entry day** is the closed day. A re-run never appends a second entry for the same day.
+  - **Compression split** (`planDiaryCompression`): keep the newest entries whose words total
+    ≤ 400; compress the rest; `throughDay` is the newest compressed entry's day. If a long backlog
+    would exceed the `compress_diary` prompt budget, only the oldest entries that fit are taken and
+    the next overflow pass takes more (the budget is never raised). The request is frozen in
+    `pending_diary_compressions.request_json`.
+  - **Compression response** is strict `{ opening }`, trimmed, 1–900 chars; extra keys fail. An opening
+    that does not fit is a validation failure on the normal ladder, not a truncation.
+  - **Prompt use.** `loadDiaryContexts` supplies a diary only for the beat participant; the existing
+    trim guard (Step 2) applies. `ai_task_failed.task` now includes `compress_diary`.
+  - **Live evals.** The daily-summary prompt and schema changed in this step. `npm run evals` was
+    **not** run (it calls live models and costs money); the live daily-summary diary-line behavior is
+    unverified against a real model and is on the Step 12 live-eval list.

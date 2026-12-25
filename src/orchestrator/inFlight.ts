@@ -55,3 +55,24 @@ export function trackCastWork(db: object, gameId: number, work: Promise<void>): 
     if (byGame?.get(gameId) === work) byGame.delete(gameId);
   });
 }
+
+// Background diary compression (docs/11): one sequential runner per game, never blocking play.
+// A new request chains behind the running one, so a row queued while the runner is finishing is
+// not stranded.
+const inFlightCompressionWork = new WeakMap<object, Map<number, Promise<void>>>();
+
+export function getInFlightCompressionWork(db: object, gameId: number): Promise<void> | undefined {
+  return inFlightCompressionWork.get(db)?.get(gameId);
+}
+
+export function trackCompressionWork(db: object, gameId: number, work: Promise<void>): void {
+  let byGame = inFlightCompressionWork.get(db);
+  if (!byGame) {
+    byGame = new Map();
+    inFlightCompressionWork.set(db, byGame);
+  }
+  byGame.set(gameId, work);
+  void work.finally(() => {
+    if (byGame?.get(gameId) === work) byGame.delete(gameId);
+  });
+}

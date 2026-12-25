@@ -1,7 +1,12 @@
 import type { AiClient } from '../ai/client.js';
 import { BEAT_SEEDS } from '../content/beat-seeds.js';
 import { PLAYER_INPUT_MAX_CHARS } from '../content/tuning.js';
-import { buildBeatBrief, type BeatBrief, type HotMemory } from '../narrator/brief.js';
+import {
+  buildBeatBrief,
+  type BeatBrief,
+  type DiaryContext,
+  type HotMemory,
+} from '../narrator/brief.js';
 import { castParticipant, pickSeed } from '../narrator/casting.js';
 import { narrateBeat, resolvePlayerAction } from '../narrator/tasks.js';
 import { isBeatWorkInFlight, trackBeatWork } from './inFlight.js';
@@ -22,6 +27,7 @@ import {
   saveSnapshot,
   type GameSnapshot,
 } from '../store/gameRepo.js';
+import { getDiaries } from '../store/diaryRepo.js';
 import { insertMemory, memoryCandidatesByColonist } from '../store/memoryRepo.js';
 import { appendAttemptLogs, appendValidationAudit } from './aiLogging.js';
 
@@ -136,6 +142,22 @@ export function loadHotMemories(
   return result;
 }
 
+/** Private diary context for beat participants (docs/09); rows with no content are omitted. */
+export function loadDiaryContexts(
+  db: Database.Database,
+  gameId: number,
+  colonistIds: number[],
+): Record<number, DiaryContext> {
+  const rows = getDiaries(db, gameId, colonistIds);
+  const result: Record<number, DiaryContext> = {};
+  for (const [id, row] of Object.entries(rows)) {
+    if (row.opening !== '' || row.entries.length > 0) {
+      result[Number(id)] = { opening: row.opening, entries: row.entries };
+    }
+  }
+  return result;
+}
+
 export type PreparedBeatFiring =
   | { kind: 'none' }
   | { kind: 'reschedule'; beatId: number; nextTick: number }
@@ -177,6 +199,7 @@ export function prepareBeatFiring(
     state,
     participantIds: [participant.id],
     memoriesByColonist,
+    diariesByColonist: loadDiaryContexts(db, gameId, [participant.id]),
     playerName,
   });
 

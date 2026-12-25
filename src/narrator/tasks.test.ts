@@ -233,6 +233,53 @@ describe('dailySummary', () => {
     expect(result.effects).toEqual([]);
   });
 
+  it('returns validated diary lines and reports the rejected ones', async () => {
+    const client = createFixtureAiClient({
+      daily_summary: JSON.stringify({
+        narration: 'Quiet.',
+        effects: [],
+        diaryLines: [
+          { colonistId: 1, text: 'I poured until close.' },
+          { colonistId: 2, text: 'I stayed late.' },
+          { colonistId: 9, text: 'Not on the list.' },
+        ],
+      }),
+    });
+    const result = await dailySummary(client, 'the day journal', [
+      { id: 1, name: 'Ana' },
+      { id: 2, name: 'Bo' },
+    ]);
+    if (result.outcome !== 'ok') throw new Error('expected ok');
+    expect(result.diaryLines.map((l) => l.colonistId)).toEqual([1, 2]);
+    expect(result.rejectedDiaryLines).toEqual([{ colonistId: 9, reason: 'unknown_colonist' }]);
+  });
+
+  it('sends the eligible colonists in the prompt and the diary-line schema to the model', async () => {
+    let seen: { user: string; schema: object } | undefined;
+    const client = createFixtureAiClient({
+      daily_summary: (request) => {
+        seen = { user: request.user, schema: request.jsonSchema ?? {} };
+        return JSON.stringify({ narration: 'Quiet.', effects: [], diaryLines: [] });
+      },
+    });
+    await dailySummary(client, 'the day journal', [{ id: 4, name: 'Dee' }]);
+    expect(seen!.user).toContain('- id 4: Dee');
+    expect(JSON.stringify(seen!.schema)).toContain('diaryLines');
+  });
+
+  it('fails when most diary lines are invalid, so the ladder retries', async () => {
+    const client = createFixtureAiClient({
+      daily_summary: JSON.stringify({
+        narration: 'Quiet.',
+        effects: [],
+        diaryLines: [{ colonistId: 9, text: 'x' }],
+      }),
+    });
+    const result = await dailySummary(client, 'the day journal', [{ id: 1, name: 'Ana' }]);
+    expect(result.outcome).toBe('failed');
+    expect(result.attempts[0]?.errorMessage).toMatch(/mostly invalid/);
+  });
+
   it('fails without emitting a deterministic ledger substitute', async () => {
     const client = createFixtureAiClient({});
     const result = await dailySummary(client, 'the day journal');

@@ -133,3 +133,10 @@ game.day − 1`; `GET /api/games/:id/journal?day=N` returns one day's lines; the
   `GET /setup`, `POST /games`, and the startup integrity check all call `startCastGeneration`, which is a
   no-op while a runner is in flight or a batch is `failed`. `POST /api/games` no longer creates the
   starter cast over HTTP; `createNewGame` (starter cast) remains the test, dev, and golden path.
+- 2026-12-24 — Phase 3 Step 7 implemented background diary compression (`orchestrator/diaryCompression.ts`,
+  tracked in `inFlight.ts`): the runner starts after the summary-success transaction commits and is
+  never awaited by `closeDay`/`openDay`. It drains `pending` rows oldest first, sequentially per game;
+  a new start chains behind a running one so a row queued as it finishes is not stranded. A thrown
+  error leaves the `pending` row as the crash signal. The startup integrity check starts the runner
+  only when no daily summary is unfinished (a pending summary starts it itself on completion), and
+  only `pending` rows run; `failed` rows wait for the next successful close.

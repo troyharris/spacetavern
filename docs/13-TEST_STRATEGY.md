@@ -133,3 +133,10 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
   at Step 12). Network-free coverage: batch validation, sequential lifecycle, crash seams
   (before/after batch commit, during and after finalize), the real two-attempt ladder with explicit
   retry, and 20 seeds to an active game.
+- 2026-12-24 — Phase 3 Step 7 tests (network-free): `narrator/diary.test.ts` (eligibility, the
+  line-validation ladder, split, idempotent apply, budgets), `orchestrator/diaries.test.ts` (atomic
+  summary + diary + compression row, a 12-day run with one compression per overflowing diary, restart
+  mid-compression and after apply identical to an uninterrupted run, failed → nightly reset → success,
+  startup resumes only `pending`, old pending rows, diary absent from `GET /api/games/:id`, `/beat`,
+  and the games list, diary only in the participant's prompt), and migration 013 in `store.test.ts`.
+  Live evals were not run for the daily-summary change.
