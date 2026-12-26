@@ -143,6 +143,67 @@ describe('narrateBeat — prompt assembly (golden; review diffs before re-blessi
   });
 });
 
+describe('narrateBeat — mode variants (golden; review diffs before re-blessing)', () => {
+  async function capture(
+    variant: { mode: 'decision' | 'autonomous' | 'window'; phase: 'opening' | 'closing' },
+    opening?: string,
+  ) {
+    const brief = buildBeatBrief({
+      beatId: 3,
+      seed: seedById('confides-in-you'),
+      state: fixtureState(),
+      participantIds: [1, 2],
+      memoriesByColonist: {},
+      playerName: 'Riley',
+    });
+    let system = '';
+    let user = '';
+    const client = createFixtureAiClient({
+      narrate_beat: (request) => {
+        system = request.system;
+        user = request.user;
+        return JSON.stringify({ narration: 'The moment plays out.', effects: [] });
+      },
+    });
+    const result = await narrateBeat(client, brief, [1, 2], [1, 2], FOLLOWUPS, undefined, {
+      ...variant,
+      openingNarration: opening ?? null,
+    });
+    expect(result.outcome).toBe('ok');
+    return { system, user };
+  }
+
+  it('autonomous plays the whole beat through', async () => {
+    const { system, user } = await capture({ mode: 'autonomous', phase: 'opening' });
+    expect(system).toMatchSnapshot();
+    expect(user).not.toContain('What already happened:');
+    expect(user).toMatchSnapshot();
+  });
+
+  it('window opening stops at the brink', async () => {
+    const { system, user } = await capture({ mode: 'window', phase: 'opening' });
+    expect(system).toMatchSnapshot();
+    expect(user).not.toContain('What already happened:');
+  });
+
+  it('window closing carries the stored opening', async () => {
+    const { system, user } = await capture(
+      { mode: 'window', phase: 'closing' },
+      'Voices rise at the bar.',
+    );
+    expect(system).toMatchSnapshot();
+    expect(user).toMatchSnapshot();
+    expect(user).toContain('What already happened:\nVoices rise at the bar.');
+  });
+
+  it('a decision opening is unchanged by the variant parameter', async () => {
+    const withDefault = await capture({ mode: 'decision', phase: 'opening' });
+    expect(withDefault.system).toContain(
+      'end mid-moment, awaiting their response. Do not resolve it.',
+    );
+  });
+});
+
 describe('narrateBeat — terminal failure', () => {
   it('returns failure without manufacturing substitute narration', async () => {
     const state = fixtureState();

@@ -437,3 +437,31 @@ describe('validateAiResponse — schedule_followup rules (docs/09)', () => {
     expect(r.effects).toEqual([]);
   });
 });
+
+describe('narrate_beat variants reject open invitations (docs/09 Contract 1)', () => {
+  const ctx: ValidationContext = {
+    task: 'narrate_beat',
+    presentColonistIds: [1],
+    allColonistIds: [1],
+    participants: [1],
+    currentDay: 1,
+    liveFollowupCount: 0,
+  };
+  const raw = JSON.stringify({ narration: 'The room waits. What do you do?', effects: [] });
+
+  it('accepts it for a decision opening (the default)', () => {
+    expect(validateAiResponse(raw, ctx).outcome).toBe('ok');
+    expect(validateAiResponse(raw, { ...ctx, mode: 'decision', phase: 'opening' }).outcome).toBe(
+      'ok',
+    );
+  });
+
+  it.each([
+    ['autonomous', 'opening'],
+    ['window', 'opening'],
+    ['window', 'closing'],
+  ] as const)('rejects it for %s %s', (mode, phase) => {
+    const result = validateAiResponse(raw, { ...ctx, mode, phase });
+    expect(result.outcome).toBe('failed');
+  });
+});

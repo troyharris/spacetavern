@@ -76,7 +76,13 @@ export function Bar({
   // (docs/11 tick protocol — narration proceeds async and lands via poll).
   useEffect(() => {
     const pending = data?.pendingBeat;
-    if (!pending || (pending.status !== 'narrating' && pending.status !== 'resolving')) return;
+    if (
+      !pending ||
+      (pending.status !== 'narrating' &&
+        pending.status !== 'resolving' &&
+        pending.status !== 'closing')
+    )
+      return;
     const interval = setInterval(() => {
       pollBeat(gameId)
         .then((polled) => {
@@ -260,10 +266,17 @@ export function Bar({
   }
 
   const awaitingInput = data?.pendingBeat?.status === 'awaiting_input';
-  const openingFailed = data?.pendingBeat?.status === 'opening_failed';
+  const openingFailed =
+    data?.pendingBeat?.status === 'opening_failed' ||
+    data?.pendingBeat?.status === 'closing_failed';
   const beatInFlight =
-    data?.pendingBeat?.status === 'narrating' || data?.pendingBeat?.status === 'resolving';
-  const beatPending = !!data?.pendingBeat;
+    data?.pendingBeat?.status === 'narrating' ||
+    data?.pendingBeat?.status === 'resolving' ||
+    data?.pendingBeat?.status === 'closing';
+  // An open intervention window does not block the evening: typing steps in, Advance lets the
+  // hour pass (docs/07). No meter or countdown.
+  const windowOpen = data?.pendingBeat?.status === 'window_open';
+  const beatPending = !!data?.pendingBeat && !windowOpen;
   const eveningOver =
     !!data && data.game.phase === 'evening' && data.game.tick >= TICKS_PER_EVENING;
 
@@ -432,11 +445,13 @@ export function Bar({
               placeholder={
                 awaitingInput && !awaitingUnprompted
                   ? 'Write your response in plain language…'
-                  : canType
-                    ? 'Say or do something…'
-                    : beatInFlight
-                      ? 'The room waits…'
-                      : 'Nothing to say right now.'
+                  : windowOpen
+                    ? 'Step in — or let the hour pass…'
+                    : canType
+                      ? 'Say or do something…'
+                      : beatInFlight
+                        ? 'The room waits…'
+                        : 'Nothing to say right now.'
               }
             />
             {canAct && (

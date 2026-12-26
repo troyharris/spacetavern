@@ -20,6 +20,8 @@ import { GENERATED_CAST_DAILY_UPKEEP, TICKS_PER_EVENING } from '../content/tunin
 import { advanceResponse, getGameResponse } from '../shared/api.js';
 import { fixtureCastBatchResponse } from '../narrator/castFixture.js';
 import { createGeneratingGame } from '../orchestrator/orchestrator.js';
+import { injectBeat } from '../orchestrator/testHelpers.js';
+import { expireBeat, findScheduledBeatForDay, getBeat } from '../store/beatRepo.js';
 import { createApp } from './app.js';
 
 // End-to-end route tests via real HTTP against an ephemeral listener (supertest isn't in the
@@ -959,5 +961,43 @@ describe('server routes — personnel files and the bounded journal', () => {
     expect(findDaySummaryText(db, gameId, 2)).toBe('second');
     expect(findDaySummaryText(db, gameId, 3)).toBe('other day');
     expect(findDaySummaryText(db, gameId, 4)).toBeUndefined();
+  });
+  it('serves an open window (mode + status), routes /act to an intervention, and retries closing', async () => {
+    const gameId = (await createReadyGame()).body.id as number;
+    const [a, b] = loadGame(db, gameId)!.colonists.map((c) => c.id);
+    const scheduled = findScheduledBeatForDay(db, gameId, 1);
+    if (scheduled) expireBeat(db, scheduled.id);
+
+    const windowId = injectBeat(db, gameId, {
+      mode: 'window',
+      participants: [a!, b!],
+      status: 'window_open',
+    });
+    const polled = await getJson(`/api/games/${gameId}/beat`);
+    expect(polled.body.pendingBeat).toMatchObject({
+      beatId: windowId,
+      status: 'window_open',
+      mode: 'window',
+    });
+    expect(
+      ((await getJson(`/api/games/${gameId}`)).body.pendingBeat as { status: string }).status,
+    ).toBe('window_open');
+
+    const acted = await postJson(`/api/games/${gameId}/act`, { text: 'I step between them.' });
+    expect(acted.status).toBe(200);
+    expect(acted.body.outcome).toBe('resolving');
+    await waitForBeatStatus(gameId, (status) => status === null);
+    expect(getBeat(db, windowId)?.status).toBe('resolved');
+    expect(loadGame(db, gameId)!.tavern.unpromptedActionsToday).toBe(0);
+
+    const failedId = injectBeat(db, gameId, {
+      mode: 'window',
+      participants: [a!, b!],
+      status: 'closing_failed',
+    });
+    expect((await postJson(`/api/games/${gameId}/advance`)).status).toBe(409);
+    expect((await postJson(`/api/games/${gameId}/retry-beat`)).status).toBe(200);
+    await waitForBeatStatus(gameId, (status) => status === null);
+    expect(getBeat(db, failedId)?.status).toBe('resolved');
   });
 });

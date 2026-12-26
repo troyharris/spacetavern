@@ -35,6 +35,10 @@ export interface ValidationContext {
   currentDay: number;
   /** Follow-ups currently `live`, before this response (cap `FOLLOWUP_LIVE_CAP`). */
   liveFollowupCount: number;
+  /** Beat mode (docs/07); omitted means `decision`. */
+  mode?: 'decision' | 'autonomous' | 'window';
+  /** Which narration this is; omitted means `opening` for narrate_beat. */
+  phase?: 'opening' | 'closing' | 'resolution';
 }
 
 export type FollowupContext = Pick<ValidationContext, 'currentDay' | 'liveFollowupCount'>;
@@ -290,6 +294,24 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
         drops,
         failReason:
           'resolution narration invites another player response; close the beat and return control to the tick loop',
+      },
+    };
+  }
+
+  // Every narrate_beat variant except a decision opening must settle: it may not invite the keeper
+  // to respond (docs/09 Contract 1).
+  if (
+    ctx.task === 'narrate_beat' &&
+    !((ctx.mode ?? 'decision') === 'decision' && (ctx.phase ?? 'opening') === 'opening') &&
+    resolutionNarrationLeavesBeatOpen(envelope.narration)
+  ) {
+    return {
+      outcome: 'failed',
+      report: {
+        clamps,
+        drops,
+        failReason:
+          'narration invites a response from the keeper; settle the moment instead of leaving it open',
       },
     };
   }

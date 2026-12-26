@@ -121,6 +121,37 @@ async function runValidatedTask(
 
 const beatBriefText = renderBeatPrompt;
 
+/** Which narrate_beat variant to run (docs/09 Contract 1). Defaults to a decision opening. */
+type BeatMode = 'decision' | 'autonomous' | 'window';
+
+export interface NarrateVariant {
+  mode: BeatMode;
+  phase: 'opening' | 'closing';
+  /** The stored opening narration; required for the window closing. */
+  openingNarration?: string | null;
+}
+
+const NARRATE_BEAT_INSTRUCTIONS = {
+  decision:
+    'Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it.',
+  autonomous:
+    'Task: narrate_beat — Write the whole beat as it plays out among the people involved, through to a settled reaction or consequence. The keeper may be present but is not asked anything. Close the moment.',
+  windowOpening:
+    'Task: narrate_beat — Write the opening between the people involved and stop at the brink, with the situation unresolved. Do not address the keeper or ask what they do.',
+  windowClosing:
+    'Task: narrate_beat — The keeper did not step in. Write how the moment plays out and settles.',
+} as const;
+
+export function narrateBeatSystemInstruction(variant: NarrateVariant): string {
+  if (variant.mode === 'autonomous') return NARRATE_BEAT_INSTRUCTIONS.autonomous;
+  if (variant.mode === 'window') {
+    return variant.phase === 'closing'
+      ? NARRATE_BEAT_INSTRUCTIONS.windowClosing
+      : NARRATE_BEAT_INSTRUCTIONS.windowOpening;
+  }
+  return NARRATE_BEAT_INSTRUCTIONS.decision;
+}
+
 export async function narrateBeat(
   client: AiClient,
   brief: BeatBrief,
@@ -128,11 +159,17 @@ export async function narrateBeat(
   allColonistIds: number[],
   followups: FollowupContext,
   menuItemKeys?: string[],
+  variant: NarrateVariant = { mode: 'decision', phase: 'opening' },
 ): Promise<TaskResult> {
-  const system = `${WORLD_BIBLE}\n\nTask: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it.`;
-  const user = beatBriefText(brief);
+  const system = `${WORLD_BIBLE}\n\n${narrateBeatSystemInstruction(variant)}`;
+  const user =
+    variant.mode === 'window' && variant.phase === 'closing'
+      ? `${beatBriefText(brief)}\n\nWhat already happened:\n${variant.openingNarration ?? ''}`
+      : beatBriefText(brief);
   const ctx: ValidationContext = {
     task: 'narrate_beat',
+    mode: variant.mode,
+    phase: variant.phase,
     presentColonistIds,
     allColonistIds,
     participants: brief.participants,

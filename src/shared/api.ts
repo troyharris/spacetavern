@@ -18,7 +18,12 @@ export const beatStatusView = z.enum([
   'opening_failed',
   'awaiting_input',
   'resolving',
+  'window_open',
+  'closing',
+  'closing_failed',
 ]);
+
+export const beatModeView = z.enum(['decision', 'autonomous', 'window']);
 
 export const gameStatusView = z.enum(['generating', 'active', 'finished']);
 export const finishedReasonView = z.enum(['bankruptcy']);
@@ -60,6 +65,7 @@ export const journalLineView = z.object({
 export const pendingBeatView = z.object({
   beatId: z.number().int(),
   status: beatStatusView,
+  mode: beatModeView,
   /** The opening narration once it's ready; null while still narrating. */
   prompt: z.string().nullable(),
   /** The first cast participant's name, for the input bar's "X IS WAITING" prompt (docs/12). */
@@ -249,6 +255,7 @@ export const errorResponse = z.object({ error: z.string() });
 
 export type GamePhaseView = z.infer<typeof gamePhaseView>;
 export type AiStatusView = z.infer<typeof aiStatusView>;
+export type BeatModeView = z.infer<typeof beatModeView>;
 export type BeatStatusView = z.infer<typeof beatStatusView>;
 export type GameListItemView = z.infer<typeof gameListItemView>;
 export type ListGamesResponse = z.infer<typeof listGamesResponse>;

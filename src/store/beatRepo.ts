@@ -10,6 +10,9 @@ export type BeatStatus =
   | 'opening_failed'
   | 'awaiting_input'
   | 'resolving'
+  | 'window_open'
+  | 'closing'
+  | 'closing_failed'
   | 'resolved'
   | 'expired';
 /** Phase 4 beat modes (docs/07). Legacy rows default to `decision`. */
@@ -102,6 +105,50 @@ export function createScheduledBeat(
   return Number(result.lastInsertRowid);
 }
 
+/**
+ * Inserts a beat of any class/mode already cast (docs/07). The Step 5 scheduler creates beats this
+ * way; until then tests inject non-`decision` beats through it. `brief` is built from the new id so
+ * the stored brief carries its own `beatId`.
+ */
+export function createBeat(
+  db: Database.Database,
+  input: {
+    gameId: number;
+    day: number;
+    tick: number;
+    seedId: string;
+    class: BeatClass;
+    mode: BeatMode;
+    participants: number[];
+    brief: (beatId: number) => unknown;
+    followupId?: number | null;
+    status?: BeatStatus;
+  },
+): number {
+  const result = db
+    .prepare(
+      `INSERT INTO beats (game_id, day, tick, seed_id, participants_json, status, mode, class, followup_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      input.gameId,
+      input.day,
+      input.tick,
+      input.seedId,
+      JSON.stringify(input.participants),
+      input.status ?? 'narrating',
+      input.mode,
+      input.class,
+      input.followupId ?? null,
+    );
+  const beatId = Number(result.lastInsertRowid);
+  db.prepare('UPDATE beats SET brief_json = ? WHERE id = ?').run(
+    JSON.stringify(input.brief(beatId)),
+    beatId,
+  );
+  return beatId;
+}
+
 /** An unprompted player action's beat (docs/08): born `resolving` with the input stored. */
 export function createUnpromptedBeat(
   db: Database.Database,
@@ -166,6 +213,63 @@ export function setBeatOpening(
 /** The opening remains committed but cannot advance until the player explicitly retries AI. */
 export function setBeatOpeningFailed(db: Database.Database, beatId: number): void {
   db.prepare(`UPDATE beats SET status = 'opening_failed' WHERE id = ?`).run(beatId);
+}
+
+/** Window opening landed: the beat waits, unblocking, for an intervention or the next advance. */
+export function setBeatWindowOpen(
+  db: Database.Database,
+  beatId: number,
+  narration: string,
+  source: NarrationSource,
+): void {
+  db.prepare(
+    `UPDATE beats SET opening_narration = ?, opening_source = ?, status = 'window_open' WHERE id = ?`,
+  ).run(narration, source, beatId);
+}
+
+/** Autonomous beats are narrated whole in one call: the narration is stored as the opening. */
+export function setBeatAutonomousResolved(
+  db: Database.Database,
+  beatId: number,
+  narration: string,
+  source: NarrationSource,
+): void {
+  db.prepare(
+    `UPDATE beats SET opening_narration = ?, opening_source = ?, status = 'resolved' WHERE id = ?`,
+  ).run(narration, source, beatId);
+}
+
+/** The advance tick that closes an open window (same transaction as the tick). */
+export function setBeatClosing(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'closing' WHERE id = ? AND status = 'window_open'`).run(
+    beatId,
+  );
+}
+
+/** Closing narration exhausted its attempts; it waits for an explicit retry. */
+export function setBeatClosingFailed(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'closing_failed' WHERE id = ?`).run(beatId);
+}
+
+export function retryBeatClosing(db: Database.Database, beatId: number): void {
+  db.prepare(`UPDATE beats SET status = 'closing' WHERE id = ? AND status = 'closing_failed'`).run(
+    beatId,
+  );
+}
+
+/** A window beat takes the keeper's intervention: input stored, resolution begins. */
+export function setWindowBeatResolving(
+  db: Database.Database,
+  beatId: number,
+  playerInput: string,
+): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE beats SET player_input = ?, status = 'resolving' WHERE id = ? AND status = 'window_open'`,
+      )
+      .run(playerInput, beatId).changes === 1
+  );
 }
 
 export function retryBeatOpening(db: Database.Database, beatId: number): void {
@@ -234,8 +338,18 @@ export function findScheduledBeatForDay(
 export function findLiveBeat(db: Database.Database, gameId: number): BeatRow | undefined {
   const row = db
     .prepare(
-      `SELECT * FROM beats WHERE game_id = ? AND status IN ('narrating', 'opening_failed', 'awaiting_input', 'resolving')
+      `SELECT * FROM beats WHERE game_id = ? AND status IN ('narrating', 'opening_failed', 'awaiting_input', 'resolving', 'closing', 'closing_failed')
        ORDER BY id DESC LIMIT 1`,
+    )
+    .get(gameId) as BeatDbRow | undefined;
+  return row ? fromDbRow(row) : undefined;
+}
+
+/** The `window_open` beat, if any. It does not block `advance` (docs/07). */
+export function findOpenWindow(db: Database.Database, gameId: number): BeatRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM beats WHERE game_id = ? AND status = 'window_open' ORDER BY id DESC LIMIT 1`,
     )
     .get(gameId) as BeatDbRow | undefined;
   return row ? fromDbRow(row) : undefined;

@@ -53,12 +53,15 @@ import {
   getPendingBeat,
   persistPreparedBeat,
   prepareBeatFiring,
+  runBeatClosing,
+  type PreparedBeatFiring,
   resumeStuckBeatIfNeeded,
   scheduleNextBeat,
   startPreparedBeatNarration,
 } from './beats.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
-import { getInFlightSummaryWork, trackSummaryWork } from './inFlight.js';
+import { getInFlightSummaryWork, trackBeatWork, trackSummaryWork } from './inFlight.js';
+import { findLiveBeat, findOpenWindow, setBeatClosing } from '../store/beatRepo.js';
 import { appendAttemptLogs } from './aiLogging.js';
 import { startCastGeneration } from './castGeneration.js';
 import { startDiaryCompression, type DiaryCompressionHooks } from './diaryCompression.js';
@@ -185,7 +188,9 @@ export function advance(
   aiClient: AiClient,
   hooks: AdvanceHooks = {},
 ): AdvanceOutcome {
-  if (getPendingBeat(db, gameId)) return { ok: false, reason: 'beat_pending' };
+  // Only a *live* beat blocks the tick; an open intervention window does not (docs/07).
+  if (findLiveBeat(db, gameId)) return { ok: false, reason: 'beat_pending' };
+  const openWindow = findOpenWindow(db, gameId);
 
   const snapshot = loadGame(db, gameId);
   if (!snapshot) throw new Error(`advance: no such game ${gameId}`);
@@ -203,7 +208,10 @@ export function advance(
   const validatedPayloads: JournalPayload[] = tickResult.entries.map((entry) =>
     journalPayload.parse(entry),
   );
-  const preparedBeat = prepareBeatFiring(db, gameId, tickResult.state, rng, snapshot.player.name);
+  // A closing window occupies this tick's one beat slot: nothing new fires (docs/07 Contract 1).
+  const preparedBeat: PreparedBeatFiring = openWindow
+    ? { kind: 'none' }
+    : prepareBeatFiring(db, gameId, tickResult.state, rng, snapshot.player.name);
 
   const commit = db.transaction(() => {
     const newSnapshot = mergeStateIntoSnapshot(snapshot, tickResult.state, rng.positions());
@@ -220,13 +228,17 @@ export function advance(
     );
     hooks.afterTickPersistence?.();
     persistPreparedBeat(db, gameId, tickResult.state, preparedBeat);
+    if (openWindow) setBeatClosing(db, openWindow.id);
     return ids;
   });
   const ids = commit();
 
   hooks.afterCommitBeforeAi?.();
   startPreparedBeatNarration(db, gameId, preparedBeat, aiClient);
-  const beatPending = preparedBeat.kind === 'fire';
+  if (openWindow) {
+    trackBeatWork(openWindow.id, runBeatClosing(db, gameId, openWindow.id, aiClient));
+  }
+  const beatPending = preparedBeat.kind === 'fire' || openWindow !== undefined;
 
   return {
     ok: true,

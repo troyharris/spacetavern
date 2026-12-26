@@ -58,6 +58,14 @@ export function scheduleNextBeat(
   beatRepo.createScheduledBeat(db, { gameId, day, tick: beatTick, seedId: seed.id });
 }
 
+/**
+ * A `window` seed cast at the evening's last tick is downgraded to `autonomous`: no later tick
+ * exists to close it (docs/07 Contract 1). Other modes pass through.
+ */
+export function effectiveBeatMode(mode: beatRepo.BeatMode, tick: number): beatRepo.BeatMode {
+  return mode === 'window' && tick >= TICKS_PER_EVENING ? 'autonomous' : mode;
+}
+
 /** A scheduled beat's day ended without firing (docs/07: "evening ends without firing => expired"). */
 export function expireUnfiredBeat(
   db: Database.Database,
@@ -287,6 +295,7 @@ export async function runBeatOpening(
     allIds,
     { currentDay: snapshot.day, liveFollowupCount: countLive(db, gameId) },
     menuKeys,
+    { mode: beat.mode, phase: 'opening' },
   );
 
   // Re-read fresh state after the AI call returns (docs/10 discipline), then apply/journal
@@ -328,7 +337,15 @@ export async function runBeatOpening(
 
   const commit = db.transaction(() => {
     persistAppliedEffects(db, gameId, freshSnapshot, applyResult, beatId);
-    beatRepo.setBeatOpening(db, beatId, result.narration, 'ai');
+    // The mode decides where the beat goes next (docs/07): a decision waits for the keeper, a
+    // window opens, an autonomous beat is already whole.
+    if (beat.mode === 'autonomous') {
+      beatRepo.setBeatAutonomousResolved(db, beatId, result.narration, 'ai');
+    } else if (beat.mode === 'window') {
+      beatRepo.setBeatWindowOpen(db, beatId, result.narration, 'ai');
+    } else {
+      beatRepo.setBeatOpening(db, beatId, result.narration, 'ai');
+    }
     appendValidationAudit(db, {
       gameId,
       day: freshState.day,
@@ -361,6 +378,110 @@ export async function runBeatOpening(
   commit();
 }
 
+/**
+ * The async closing narration for a window the keeper let pass (docs/09 Contract 1): runs after
+ * the advance tick committed, outside any transaction. Success resolves the beat with its effects
+ * and a `beat_resolved` line (no stance); failure parks it in `closing_failed` for explicit retry.
+ */
+export async function runBeatClosing(
+  db: Database.Database,
+  gameId: number,
+  beatId: number,
+  aiClient: AiClient,
+): Promise<void> {
+  const beat = beatRepo.getBeat(db, beatId);
+  if (!beat || !beat.brief || beat.status !== 'closing') return;
+  const brief = beat.brief as BeatBrief;
+
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot) return;
+  const presentIds = snapshot.colonists.filter((c) => c.present).map((c) => c.id);
+  const allIds = snapshot.colonists.map((c) => c.id);
+  const menuKeys = snapshot.menu.map((m) => m.key);
+
+  const result = await narrateBeat(
+    aiClient,
+    brief,
+    presentIds,
+    allIds,
+    { currentDay: snapshot.day, liveFollowupCount: countLive(db, gameId) },
+    menuKeys,
+    { mode: 'window', phase: 'closing', openingNarration: beat.openingNarration },
+  );
+
+  const freshSnapshot = loadGame(db, gameId);
+  if (!freshSnapshot) return;
+  const freshState = snapshotToSimState(freshSnapshot);
+
+  if (result.outcome === 'failed') {
+    db.transaction(() => {
+      beatRepo.setBeatClosingFailed(db, beatId);
+      const [journalId] = appendJournal(db, gameId, [
+        {
+          day: freshState.day,
+          tick: freshState.tick,
+          type: 'ai_task_failed',
+          payload: {
+            type: 'ai_task_failed',
+            task: 'narrate_beat',
+            beatId,
+            message: AI_RETRY_MESSAGE,
+          },
+        },
+      ]);
+      if (journalId === undefined)
+        throw new Error('runBeatClosing: failure journal insert returned no id');
+      appendAttemptLogs(db, {
+        gameId,
+        journalId,
+        task: 'narrate_beat',
+        attempts: result.attempts,
+      });
+    })();
+    return;
+  }
+
+  const applyResult = applyEffects(freshState, result.effects);
+
+  db.transaction(() => {
+    persistAppliedEffects(db, gameId, freshSnapshot, applyResult, beatId);
+    beatRepo.setBeatResolved(db, beatId, {
+      narration: result.narration,
+      stance: null,
+      source: 'ai',
+    });
+    appendValidationAudit(db, {
+      gameId,
+      day: freshState.day,
+      tick: freshState.tick,
+      beatId,
+      report: result.report,
+      attempts: result.attempts,
+    });
+    const [journalId] = appendJournal(db, gameId, [
+      {
+        day: freshState.day,
+        tick: freshState.tick,
+        type: 'beat_resolved',
+        payload: {
+          type: 'beat_resolved',
+          beatId,
+          narration: result.narration,
+          stance: null,
+          source: 'ai',
+        },
+      },
+    ]);
+    if (journalId === undefined) throw new Error('runBeatClosing: journal insert returned no id');
+    appendAttemptLogs(db, {
+      gameId,
+      journalId,
+      task: 'narrate_beat',
+      attempts: result.attempts,
+    });
+  })();
+}
+
 /** Explicitly retry an opening that exhausted its bounded automatic attempts. */
 export function retryBeatNarration(
   db: Database.Database,
@@ -369,11 +490,17 @@ export function retryBeatNarration(
 ): ResolveRequestOutcome {
   if (getGameStatus(db, gameId) !== 'active') return { ok: false, reason: 'game is finished' };
   const beat = beatRepo.findLiveBeat(db, gameId);
-  if (!beat || beat.status !== 'opening_failed') {
+  if (!beat || (beat.status !== 'opening_failed' && beat.status !== 'closing_failed')) {
     return { ok: false, reason: 'no beat narration is awaiting retry' };
   }
-  beatRepo.retryBeatOpening(db, beat.id);
-  const work = runBeatOpening(db, gameId, beat.id, aiClient);
+  let work: Promise<void>;
+  if (beat.status === 'closing_failed') {
+    beatRepo.retryBeatClosing(db, beat.id);
+    work = runBeatClosing(db, gameId, beat.id, aiClient);
+  } else {
+    beatRepo.retryBeatOpening(db, beat.id);
+    work = runBeatOpening(db, gameId, beat.id, aiClient);
+  }
   trackBeatWork(beat.id, work);
   return { ok: true, beatId: beat.id };
 }
@@ -478,6 +605,9 @@ export function actUnprompted(
 ): ActOutcome {
   const snapshot = loadGame(db, gameId);
   if (!snapshot || snapshot.status !== 'active') return { ok: false, reason: 'game_finished' };
+  // An open window turns /act into an intervention, ahead of the unprompted path (docs/08).
+  const openWindow = beatRepo.findOpenWindow(db, gameId);
+  if (openWindow) return intervene(db, gameId, snapshot, openWindow, text, aiClient);
   if (snapshot.phase !== 'evening' || snapshot.tick >= TICKS_PER_EVENING) {
     return { ok: false, reason: 'evening_over' };
   }
@@ -542,6 +672,34 @@ export function actUnprompted(
   const work = runBeatResolution(db, gameId, result.beatId, text, aiClient);
   trackBeatWork(result.beatId, work);
   return { ok: true, ...result };
+}
+
+/**
+ * The keeper steps into an open window (docs/08, docs/09 Contract 1). One transaction moves the
+ * beat to `resolving`, stores the input, and journals `player_acted`; the ordinary resolution
+ * then runs with the window beat's brief. It never touches `unprompted_actions_today`, so it is
+ * never declined by the soft cap: it answers a scheduled beat the pacing budget already bounds.
+ */
+function intervene(
+  db: Database.Database,
+  gameId: number,
+  snapshot: GameSnapshot,
+  window: BeatRow,
+  text: string,
+  aiClient: AiClient,
+): ActOutcome {
+  const at = { day: snapshot.day, tick: snapshot.tick };
+  const entries = db.transaction(() => {
+    if (!beatRepo.setWindowBeatResolving(db, window.id, text)) return null;
+    const payload = journalPayload.parse({ type: 'player_acted', beatId: window.id, text });
+    const [id] = appendJournal(db, gameId, [{ ...at, type: payload.type, payload }]);
+    if (id === undefined) throw new Error('intervene: journal insert returned no id');
+    return [{ id, ...at, payload }];
+  })();
+  if (!entries) return { ok: false, reason: 'beat_pending' };
+  const work = runBeatResolution(db, gameId, window.id, text, aiClient);
+  trackBeatWork(window.id, work);
+  return { ok: true, outcome: 'resolving', beatId: window.id, entries };
 }
 
 /** Withdraw a failed unprompted action (docs/08): no AI call, the counter is not refunded. */
@@ -668,8 +826,12 @@ export async function runBeatResolution(
   commit();
 }
 
+/**
+ * The beat the player should see: the live (blocking) beat if there is one, otherwise the open
+ * window. Callers that need "does something block advance?" use `beatRepo.findLiveBeat`.
+ */
 export function getPendingBeat(db: Database.Database, gameId: number): BeatRow | undefined {
-  return beatRepo.findLiveBeat(db, gameId);
+  return beatRepo.findLiveBeat(db, gameId) ?? beatRepo.findOpenWindow(db, gameId);
 }
 
 /**
@@ -688,6 +850,9 @@ export function resumeStuckBeatIfNeeded(
 
   if (beat.status === 'narrating') {
     const work = runBeatOpening(db, gameId, beat.id, aiClient);
+    trackBeatWork(beat.id, work);
+  } else if (beat.status === 'closing') {
+    const work = runBeatClosing(db, gameId, beat.id, aiClient);
     trackBeatWork(beat.id, work);
   } else if (beat.status === 'resolving') {
     beatRepo.revertBeatToAwaitingInput(db, beat.id);

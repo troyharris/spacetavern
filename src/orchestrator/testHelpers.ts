@@ -1,5 +1,10 @@
 import type Database from 'better-sqlite3';
 import type { AiClient } from '../ai/client.js';
+import { buildBeatBrief } from '../narrator/brief.js';
+import { createBeat, type BeatClass, type BeatMode, type BeatStatus } from '../store/beatRepo.js';
+import { loadGame, saveSnapshot } from '../store/gameRepo.js';
+import { loadHotMemories } from './beats.js';
+import { snapshotToSimState } from './stateMapping.js';
 import { getInFlightWork } from './inFlight.js';
 import {
   actUnprompted,
@@ -87,4 +92,58 @@ export async function runTicks(
     }
     throw new Error(`runTicks: unexpected advance failure: ${result.reason}`);
   }
+}
+
+/** A test-only seed for injected beats; the real seeds arrive with the seed library (Step 4). */
+export const TEST_BEAT_SEED = {
+  id: 'test-beat',
+  class: 'colonist_colonist',
+  situation:
+    'Two regulars are at the end of the bar and something old between them has come up again.',
+} as const;
+
+/**
+ * Test-only: inserts a cast beat of any mode as the scheduler will (Step 5), already `narrating`
+ * so the caller can run (or crash) the opening. Participants are made present first.
+ */
+export function injectBeat(
+  db: Database.Database,
+  gameId: number,
+  input: {
+    mode: BeatMode;
+    participants: number[];
+    class?: BeatClass;
+    status?: BeatStatus;
+    tick?: number;
+  },
+): number {
+  const before = loadGame(db, gameId)!;
+  const snapshot = {
+    ...before,
+    tick: input.tick ?? before.tick,
+    colonists: before.colonists.map((c) =>
+      input.participants.includes(c.id) ? { ...c, present: true, departsAfterTick: 99 } : c,
+    ),
+  };
+  saveSnapshot(db, snapshot);
+  const state = snapshotToSimState(snapshot);
+  return createBeat(db, {
+    gameId,
+    day: snapshot.day,
+    tick: snapshot.tick,
+    seedId: TEST_BEAT_SEED.id,
+    class: input.class ?? 'colonist_colonist',
+    mode: input.mode,
+    participants: input.participants,
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    brief: (beatId) =>
+      buildBeatBrief({
+        beatId,
+        seed: TEST_BEAT_SEED,
+        state,
+        participantIds: input.participants,
+        memoriesByColonist: loadHotMemories(db, gameId, input.participants, snapshot.day),
+        playerName: snapshot.player.name,
+      }),
+  });
 }

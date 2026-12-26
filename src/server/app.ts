@@ -170,7 +170,8 @@ function toPendingBeatView(
       : null;
   return {
     beatId: beat.id,
-    status: beat.status as 'narrating' | 'opening_failed' | 'awaiting_input' | 'resolving',
+    status: beat.status as PendingBeatView['status'],
+    mode: beat.mode,
     prompt: beat.openingNarration,
     colonistName,
     playerInput: beat.playerInput,
