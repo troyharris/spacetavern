@@ -43,6 +43,13 @@ const LET_IT_PASS_INPUT = '(The keeper lets the moment pass.)';
 const AI_RETRY_MESSAGE =
   'AI did not return a valid response. Nothing was applied; this moment is preserved for retry.';
 
+/**
+ * The three Phase 1-3 seeds. The legacy one-beat scheduler (removed in Phase 4 Step 5) only
+ * understands single-cast decision seeds, so it keeps its original pool and draw behavior.
+ */
+const LEGACY_SCHEDULER_SEED_IDS = ['confides-in-you', 'had-too-many', 'price-complaint'];
+const LEGACY_SCHEDULER_SEEDS = BEAT_SEEDS.filter((s) => LEGACY_SCHEDULER_SEED_IDS.includes(s.id));
+
 /** Draws the next evening's beat tick (3-6) and seed (docs/07 assumption). Caller persists the
  * RNG draws (via saveSnapshot/updateRngPositions) as part of its own transaction. */
 export function scheduleNextBeat(
@@ -54,7 +61,7 @@ export function scheduleNextBeat(
   const tickRoll = rng.next('scheduler');
   const seedRoll = rng.next('scheduler');
   const beatTick = 3 + Math.floor(tickRoll * 4);
-  const seed = pickSeed(BEAT_SEEDS, seedRoll);
+  const seed = pickSeed(LEGACY_SCHEDULER_SEEDS, seedRoll);
   beatRepo.createScheduledBeat(db, { gameId, day, tick: beatTick, seedId: seed.id });
 }
 

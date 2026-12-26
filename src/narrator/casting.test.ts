@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { BEAT_SEEDS } from '../content/beat-seeds.js';
+import { BEAT_SEEDS, type BeatSeed, type PairConditions } from '../content/beat-seeds.js';
+import { PLAYER_ID } from '../shared/constants.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
-import type { SimColonist } from '../sim/types.js';
+import type { SimColonist, SimRelationship } from '../sim/types.js';
 import { createRng } from '../sim/rng.js';
 import {
+  castPair,
   castParticipant,
   eligibleParticipants,
+  enumeratePairs,
+  isSeedEligible,
+  type SeedEligibilityContext,
   matchNamedParticipants,
   pickSeed,
   spotlightWeight,
@@ -244,5 +249,332 @@ describe('matchNamedParticipants', () => {
 
   it('ignores colonists who are not in the list (absent colonists are never passed in)', () => {
     expect(matchNamedParticipants(`Hello ${chen.name}`, [okafor])).toEqual([]);
+  });
+});
+
+// ---------- Phase 4 Step 4: casting v2 ----------
+
+const seedNamed = (id: string) => seedById(id);
+
+function rel(
+  source: number,
+  target: number,
+  affinity: number,
+  extra: Partial<SimRelationship> = {},
+): SimRelationship {
+  return {
+    source,
+    target,
+    affinity,
+    romance: 0,
+    note: null,
+    kind: 'neutral',
+    kindSinceDay: 0,
+    ...extra,
+  };
+}
+
+/** Synthetic colonist, independent of the starter cast. */
+function col(id: number, overrides: Partial<SimColonist> = {}): SimColonist {
+  return {
+    id,
+    name: `C${id}`,
+    sociability: 50,
+    present: true,
+    departsAfterTick: 8,
+    job: 'tech',
+    traits: ['stoic'],
+    mood: 0,
+    cash: 40,
+    intoxication: 0,
+    bioFacts: [],
+    status: 'active',
+    presentTicksToday: [],
+    ...overrides,
+  };
+}
+
+describe('single hints (v2)', () => {
+  it('cashAtMost is inclusive at its boundary', () => {
+    const seed = seedNamed('short-on-scrip'); // cashAtMost 5, strict
+    const present = [col(1, { cash: 5 }), col(2, { cash: 6 }), col(3, { cash: 0 })];
+    expect(eligibleParticipants(seed, present).map((c) => c.id)).toEqual([1, 3]);
+  });
+
+  it('keeperAffinityAtLeast / AtMost read the colonist->player edge, inclusive', () => {
+    const present = [col(1), col(2), col(3)];
+    const edges = [rel(1, PLAYER_ID, 30), rel(2, PLAYER_ID, 29), rel(3, PLAYER_ID, -30)];
+    expect(
+      eligibleParticipants(seedNamed('warm-regular'), present, edges).map((c) => c.id),
+    ).toEqual([1]);
+    expect(
+      eligibleParticipants(seedNamed('old-grievance'), present, edges).map((c) => c.id),
+    ).toEqual([3]);
+  });
+
+  it('does not read the player->colonist edge', () => {
+    const edges = [rel(PLAYER_ID, 1, 90)];
+    expect(eligibleParticipants(seedNamed('warm-regular'), [col(1)], edges)).toEqual([]);
+  });
+
+  it('a missing edge counts as 0 (affinity ≥ 0 hints fail, ≤ 0 hints pass at 0)', () => {
+    const present = [col(1)];
+    expect(eligibleParticipants(seedNamed('warm-regular'), present)).toEqual([]);
+    expect(eligibleParticipants(seedNamed('lingering-look'), present)).toEqual([]);
+    const probe = { ...seedNamed('old-grievance'), castingHints: { keeperAffinityAtMost: 0 } };
+    expect(eligibleParticipants(probe, present).map((c) => c.id)).toEqual([1]);
+  });
+
+  it('keeperRomanceAtLeast is inclusive at 10', () => {
+    const present = [col(1), col(2)];
+    const edges = [rel(1, PLAYER_ID, 0, { romance: 10 }), rel(2, PLAYER_ID, 0, { romance: 9 })];
+    expect(
+      eligibleParticipants(seedNamed('lingering-look'), present, edges).map((c) => c.id),
+    ).toEqual([1]);
+  });
+
+  it('strict seeds return nobody on no match; non-strict seeds fall back to everyone', () => {
+    const present = [col(1), col(2)];
+    expect(eligibleParticipants(seedNamed('song-from-home'), present)).toEqual([]); // strict
+    expect(castParticipant(seedNamed('song-from-home'), present, 0.5)).toBeNull();
+    expect(eligibleParticipants(seedNamed('confides-in-you'), present)).toHaveLength(2);
+    expect(eligibleParticipants(seedNamed('payday-round'), present)).toHaveLength(2);
+  });
+
+  it('keeps the castParticipant signature for existing callers (roll consumed once, same pick)', () => {
+    const present = [col(1), col(2), col(3)];
+    expect(castParticipant(seedNamed('price-complaint'), present, 0.99)?.id).toBe(3);
+  });
+});
+
+describe('pair conditions', () => {
+  const pairSeed = (conditions: PairConditions): BeatSeed => ({
+    ...seedNamed('argument-flares'),
+    pairConditions: conditions,
+  });
+  const a = col(1);
+  const b = col(2);
+
+  it('lowAffinityAtMost uses the lower of the two directions, inclusive', () => {
+    const s = pairSeed({ lowAffinityAtMost: -15 });
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, -15), rel(2, 1, 20)])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, -14), rel(2, 1, 20)])).toHaveLength(0);
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, 20), rel(2, 1, -16)])).toHaveLength(1);
+  });
+
+  it('a missing edge counts as affinity 0 in both directions', () => {
+    expect(
+      enumeratePairs(pairSeed({ lowAffinityAtMost: -15 }), [a, b], [rel(1, 2, 50)]),
+    ).toHaveLength(0); // min(50, missing 0) = 0
+    expect(
+      enumeratePairs(pairSeed({ lowAffinityAtMost: -15 }), [a, b], [rel(1, 2, -50)]),
+    ).toHaveLength(1); // min(-50, missing 0) = -50
+    expect(enumeratePairs(pairSeed({ lowAffinityAtMost: 0 }), [a, b], [])).toHaveLength(1);
+    expect(enumeratePairs(pairSeed({ highAffinityAtLeast: 0 }), [a, b], [])).toHaveLength(1);
+    expect(
+      enumeratePairs(pairSeed({ highAffinityAtLeast: 1 }), [a, b], [rel(1, 2, 50)]),
+    ).toHaveLength(0);
+  });
+
+  it('highAffinityAtLeast needs both directions at or above the value', () => {
+    const s = pairSeed({ highAffinityAtLeast: 10 });
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, 10), rel(2, 1, 10)])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, 10), rel(2, 1, 9)])).toHaveLength(0);
+  });
+
+  it('kinds reads the a->b edge (lower id first); missing means neutral', () => {
+    const s = pairSeed({ kinds: ['friends', 'partners'] });
+    expect(enumeratePairs(s, [a, b], [rel(1, 2, 0, { kind: 'friends' })])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b], [rel(2, 1, 0, { kind: 'friends' })])).toHaveLength(0);
+    expect(enumeratePairs(pairSeed({ kinds: ['neutral'] }), [a, b], [])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b], [])).toHaveLength(0);
+  });
+
+  it('romanceAtLeast uses the larger direction, inclusive', () => {
+    const s = pairSeed({ romanceAtLeast: 20 });
+    expect(enumeratePairs(s, [a, b], [rel(2, 1, 0, { romance: 20 })])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b], [rel(2, 1, 0, { romance: 19 })])).toHaveLength(0);
+  });
+
+  it('traitsAny needs at least one of the pair to have a listed trait', () => {
+    const s = pairSeed({ traitsAny: ['romantic'] });
+    expect(enumeratePairs(s, [a, col(2, { traits: ['romantic'] })])).toHaveLength(1);
+    expect(enumeratePairs(s, [a, b])).toHaveLength(0);
+  });
+
+  it('minIntoxicationEach needs both colonists at or above the value', () => {
+    const s = pairSeed({ minIntoxicationEach: 2 });
+    expect(
+      enumeratePairs(s, [col(1, { intoxication: 2 }), col(2, { intoxication: 2 })]),
+    ).toHaveLength(1);
+    expect(
+      enumeratePairs(s, [col(1, { intoxication: 2 }), col(2, { intoxication: 1 })]),
+    ).toHaveLength(0);
+  });
+
+  it('enumerates unordered pairs in id order regardless of input order', () => {
+    const s = pairSeed({});
+    const pairs = enumeratePairs(s, [col(3), col(1), col(2)]);
+    expect(pairs.map(([x, y]) => [x.id, y.id])).toEqual([
+      [1, 2],
+      [1, 3],
+      [2, 3],
+    ]);
+  });
+
+  it('excludes absent colonists only through the caller (pairs are of what is passed)', () => {
+    expect(enumeratePairs(pairSeed({}), [col(1)])).toEqual([]);
+    expect(enumeratePairs(seedNamed('price-complaint'), [col(1), col(2)])).toEqual([]);
+  });
+});
+
+describe('castPair', () => {
+  const s = { ...seedNamed('card-game'), pairConditions: {} };
+  const present = [col(1), col(2), col(3)];
+
+  it('is null when no pair qualifies', () => {
+    expect(castPair(s, [col(1)], 0.5)).toBeNull();
+  });
+
+  it('picks by roll over equal weights in enumeration order', () => {
+    const ids = (r: number) => castPair(s, present, r)!.map((c) => c.id);
+    expect(ids(0)).toEqual([1, 2]);
+    expect(ids(0.4)).toEqual([1, 3]);
+    expect(ids(0.99)).toEqual([2, 3]);
+  });
+
+  it('weights each pair by the product of spotlight weights', () => {
+    const featured = new Map<number, FeaturedStats>([
+      [1, { lastFeaturedDay: 4, featuresInLast7Days: 3 }],
+    ]);
+    // Weights: (1,2) and (1,3) are ~0.0833 each, (2,3) is 1; a low roll now lands on (2,3).
+    expect(castPair(s, present, 0.5)!.map((c) => c.id)).toEqual([1, 3]);
+    expect(castPair(s, present, 0.5, { day: 5, featured })!.map((c) => c.id)).toEqual([2, 3]);
+  });
+
+  it('is deterministic for the same state and roll', () => {
+    const run = () => castPair(s, present, 0.37)!.map((c) => c.id);
+    expect(run()).toEqual(run());
+  });
+
+  it('is deterministic through the seeded scheduler stream', () => {
+    const pick = (seed: number) =>
+      castPair(s, present, createRng(seed).next('scheduler'))!.map((c) => c.id);
+    expect(pick(7)).toEqual(pick(7));
+  });
+});
+
+describe('isSeedEligible: reachability across a constructed 25-colonist state', () => {
+  const TRAIT_ROTATION = [['stoic'], ['gregarious'], ['romantic'], ['homesick'], ['hot_headed']];
+  const colonists = Array.from({ length: 25 }, (_, i) =>
+    col(i + 1, { traits: TRAIT_ROTATION[i % 5]! }),
+  );
+  const base: SeedEligibilityContext = {
+    day: 1,
+    isPayday: false,
+    presentColonists: colonists,
+    relationships: [],
+  };
+
+  it('a calm day-1 room (no edges, sober, cash 40) makes only the unconditional seeds eligible', () => {
+    const eligible = BEAT_SEEDS.filter((s) => isSeedEligible(s, base)).map((s) => s.id);
+    expect(eligible).toContain('confides-in-you');
+    expect(eligible).toContain('price-complaint');
+    expect(eligible).toContain('lost-comm-unit');
+    expect(eligible).not.toContain('short-on-scrip');
+    expect(eligible).not.toContain('payday-round');
+    expect(eligible).not.toContain('health-inspector'); // minDay 3
+  });
+
+  // Each entry mutates the base room so exactly that seed's gate opens.
+  const arrange: Record<string, () => SeedEligibilityContext> = {
+    'confides-in-you': () => base,
+    'had-too-many': () => base,
+    'price-complaint': () => base,
+    'short-on-scrip': () => ({
+      ...base,
+      presentColonists: [col(1, { cash: 3 }), ...colonists.slice(1)],
+    }),
+    'payday-round': () => ({ ...base, day: 7, isPayday: true }),
+    'song-from-home': () => base, // homesick colonists exist in the rotation
+    'warm-regular': () => ({ ...base, relationships: [rel(2, PLAYER_ID, 30)] }),
+    'lingering-look': () => ({ ...base, relationships: [rel(2, PLAYER_ID, 0, { romance: 10 })] }),
+    'old-grievance': () => ({ ...base, relationships: [rel(2, PLAYER_ID, -30)] }),
+    'health-inspector': () => ({ ...base, day: 3 }),
+    'card-game': () => base,
+    'company-rep-cut': () => ({ ...base, day: 5 }),
+    'cooler-failure': () => ({ ...base, day: 2 }),
+    'lost-comm-unit': () => base,
+    'shift-boss-noise': () => ({ ...base, day: 2 }),
+    'argument-flares': () => ({
+      ...base,
+      relationships: [rel(1, 2, -15), rel(2, 1, -15)],
+    }),
+    'quiet-reconciliation': () => ({ ...base, relationships: [rel(1, 2, -5), rel(2, 1, -5)] }),
+    'flirtation-across-the-bar': () => ({
+      ...base,
+      // 3 is romantic; 3 and 4 like each other.
+      relationships: [rel(3, 4, 10), rel(4, 3, 10)],
+    }),
+    'old-friends-toast': () => ({
+      ...base,
+      relationships: [rel(1, 2, 40, { kind: 'friends' }), rel(2, 1, 40, { kind: 'friends' })],
+    }),
+    'arm-wrestling': () => ({
+      ...base,
+      presentColonists: [
+        col(1, { traits: ['gregarious'], intoxication: 2 }),
+        col(2, { intoxication: 2 }),
+        ...colonists.slice(2),
+      ],
+    }),
+    'rivals-sniping': () => ({
+      ...base,
+      relationships: [rel(1, 2, -40, { kind: 'rivals' }), rel(2, 1, -40, { kind: 'rivals' })],
+    }),
+  };
+
+  it.each(BEAT_SEEDS.map((s) => s.id))('%s becomes eligible in a constructed state', (id) => {
+    const seed = BEAT_SEEDS.find((s) => s.id === id)!;
+    const ctx = arrange[id]!();
+    expect(isSeedEligible(seed, ctx)).toBe(true);
+  });
+
+  it('covers every seed in the library', () => {
+    expect(Object.keys(arrange).sort()).toEqual(BEAT_SEEDS.map((s) => s.id).sort());
+  });
+
+  it.each([
+    ['payday-round', { ...base, day: 7, isPayday: false }],
+    ['health-inspector', { ...base, day: 2 }],
+    ['company-rep-cut', { ...base, day: 4 }],
+    ['cooler-failure', { ...base, day: 1 }],
+    ['argument-flares', { ...base, relationships: [rel(1, 2, -14), rel(2, 1, -14)] }],
+  ])('%s is ineligible just outside its gate', (id, ctx) => {
+    expect(
+      isSeedEligible(
+        BEAT_SEEDS.find((s) => s.id === id)!,
+        ctx,
+      ),
+    ).toBe(false);
+  });
+
+  it('an empty room fires nothing (minPresent defaults to 1), even for cast none', () => {
+    const empty = { ...base, presentColonists: [] };
+    for (const s of BEAT_SEEDS) expect(isSeedEligible(s, empty), s.id).toBe(false);
+  });
+
+  it('honors an explicit minPresent', () => {
+    const s: BeatSeed = { ...seedNamed('lost-comm-unit'), requires: { minPresent: 3 } };
+    expect(isSeedEligible(s, { ...base, presentColonists: colonists.slice(0, 2) })).toBe(false);
+    expect(isSeedEligible(s, { ...base, presentColonists: colonists.slice(0, 3) })).toBe(true);
+  });
+
+  it('single seeds cast a participant who actually matches the arranged hint', () => {
+    const ctx = arrange['short-on-scrip']!();
+    const seed = seedNamed('short-on-scrip');
+    expect(castParticipant(seed, ctx.presentColonists, 0.9, undefined, ctx.relationships)?.id).toBe(
+      1,
+    );
   });
 });

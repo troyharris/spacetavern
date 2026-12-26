@@ -1,26 +1,138 @@
-import type { BeatSeed } from '../content/beat-seeds.js';
-import type { SimColonist } from '../sim/types.js';
+import type { BeatSeed, PairConditions } from '../content/beat-seeds.js';
+import { PLAYER_ID } from '../shared/constants.js';
+import type { SimColonist, SimRelationship } from '../sim/types.js';
 
 // Casting (docs/07 scheduler step 4, docs/04 "casting: how colonists get into stories"):
 // deterministic given a supplied roll — narrator doesn't own an RNG instance (docs/03: the
 // single seeded RNG lives with the sim/orchestrator boundary), so randomness comes in as a
 // [0, 1) draw the caller already took from the right named stream.
 
-/** Present colonists matching the seed's casting hints; falls back to any present colonist. */
+/** Directed-edge lookup over the sim's relationships; a missing edge reads as the defaults. */
+export type EdgeIndex = ReadonlyMap<string, SimRelationship>;
+
+export function indexEdges(relationships: readonly SimRelationship[]): EdgeIndex {
+  return new Map(relationships.map((r) => [`${r.source}>${r.target}`, r]));
+}
+
+function edge(edges: EdgeIndex, source: number, target: number): SimRelationship | undefined {
+  return edges.get(`${source}>${target}`);
+}
+
+/** Present colonists matching the seed's casting hints. A strict seed returns only the matches
+ * (possibly none); otherwise nobody matching falls back to every present colonist. */
 export function eligibleParticipants(
   seed: BeatSeed,
   presentColonists: SimColonist[],
+  relationships: readonly SimRelationship[] = [],
 ): SimColonist[] {
   const hints = seed.castingHints;
+  const edges = indexEdges(relationships);
   const matches = presentColonists.filter((c) => {
     if (hints.traits && !hints.traits.some((t) => c.traits.includes(t))) return false;
     if (hints.moodBelow !== undefined && !(c.mood < hints.moodBelow)) return false;
     if (hints.moodAbove !== undefined && !(c.mood > hints.moodAbove)) return false;
     if (hints.minIntoxication !== undefined && !(c.intoxication >= hints.minIntoxication))
       return false;
+    if (hints.cashAtMost !== undefined && !(c.cash <= hints.cashAtMost)) return false;
+    if (
+      hints.keeperAffinityAtLeast !== undefined ||
+      hints.keeperAffinityAtMost !== undefined ||
+      hints.keeperRomanceAtLeast !== undefined
+    ) {
+      const toKeeper = edge(edges, c.id, PLAYER_ID);
+      const affinity = toKeeper?.affinity ?? 0;
+      const romance = toKeeper?.romance ?? 0;
+      if (hints.keeperAffinityAtLeast !== undefined && !(affinity >= hints.keeperAffinityAtLeast))
+        return false;
+      if (hints.keeperAffinityAtMost !== undefined && !(affinity <= hints.keeperAffinityAtMost))
+        return false;
+      if (hints.keeperRomanceAtLeast !== undefined && !(romance >= hints.keeperRomanceAtLeast))
+        return false;
+    }
     return true;
   });
-  return matches.length > 0 ? matches : presentColonists;
+  if (matches.length > 0 || seed.strict) return matches;
+  return presentColonists;
+}
+
+/** Whether an unordered pair meets a pair seed's conditions (Contract 2). `a` is the lower id. */
+export function pairMeetsConditions(
+  conditions: PairConditions,
+  a: SimColonist,
+  b: SimColonist,
+  edges: EdgeIndex,
+): boolean {
+  const ab = edge(edges, a.id, b.id);
+  const ba = edge(edges, b.id, a.id);
+  const minAffinity = Math.min(ab?.affinity ?? 0, ba?.affinity ?? 0);
+  if (conditions.lowAffinityAtMost !== undefined && !(minAffinity <= conditions.lowAffinityAtMost))
+    return false;
+  if (
+    conditions.highAffinityAtLeast !== undefined &&
+    !(minAffinity >= conditions.highAffinityAtLeast)
+  )
+    return false;
+  if (conditions.kinds && !(conditions.kinds as string[]).includes(ab?.kind ?? 'neutral'))
+    return false;
+  if (
+    conditions.romanceAtLeast !== undefined &&
+    !(Math.max(ab?.romance ?? 0, ba?.romance ?? 0) >= conditions.romanceAtLeast)
+  )
+    return false;
+  if (
+    conditions.traitsAny &&
+    !conditions.traitsAny.some((t) => a.traits.includes(t) || b.traits.includes(t))
+  )
+    return false;
+  if (
+    conditions.minIntoxicationEach !== undefined &&
+    !(
+      a.intoxication >= conditions.minIntoxicationEach &&
+      b.intoxication >= conditions.minIntoxicationEach
+    )
+  )
+    return false;
+  return true;
+}
+
+/** Present unordered pairs (a.id < b.id, in id order) that meet the seed's pair conditions. */
+export function enumeratePairs(
+  seed: BeatSeed,
+  presentColonists: readonly SimColonist[],
+  relationships: readonly SimRelationship[] = [],
+): [SimColonist, SimColonist][] {
+  if (seed.cast !== 'pair') return [];
+  const conditions = seed.pairConditions ?? {};
+  const edges = indexEdges(relationships);
+  const sorted = [...presentColonists].sort((x, y) => x.id - y.id);
+  const pairs: [SimColonist, SimColonist][] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      if (pairMeetsConditions(conditions, sorted[i]!, sorted[j]!, edges))
+        pairs.push([sorted[i]!, sorted[j]!]);
+    }
+  }
+  return pairs;
+}
+
+export interface SeedEligibilityContext {
+  day: number;
+  /** Whether `day` is a payday (the sim's `isPayday`; passed in so narrator stays sim-value-free). */
+  isPayday: boolean;
+  presentColonists: SimColonist[];
+  relationships: readonly SimRelationship[];
+}
+
+/** Whether the scheduler may offer this seed now: `requires`, then a castable participant set. */
+export function isSeedEligible(seed: BeatSeed, ctx: SeedEligibilityContext): boolean {
+  const req = seed.requires;
+  if (ctx.presentColonists.length < (req?.minPresent ?? 1)) return false;
+  if (req?.payday && !ctx.isPayday) return false;
+  if (req?.minDay !== undefined && ctx.day < req.minDay) return false;
+  if (seed.cast === 'none') return true;
+  if (seed.cast === 'pair')
+    return enumeratePairs(seed, ctx.presentColonists, ctx.relationships).length > 0;
+  return eligibleParticipants(seed, ctx.presentColonists, ctx.relationships).length > 0;
 }
 
 /** Spotlight history for one colonist (docs/07, Phase 3 Contract 9). */
@@ -53,21 +165,46 @@ export function weightedPick(weights: number[], roll: number): number {
 }
 
 /**
- * Returns null when nobody is present at all. Hints filter first; `featured` (keyed by colonist
- * id) then down-weights recently featured colonists. Consumes exactly the one supplied roll.
+ * Returns null when nobody qualifies (a strict seed with no match, or an empty room). Hints
+ * filter first; `featured` (keyed by colonist id) then down-weights recently featured colonists.
+ * Consumes exactly the one supplied roll.
  */
 export function castParticipant(
   seed: BeatSeed,
   presentColonists: SimColonist[],
   roll: number,
   spotlight?: { day: number; featured: ReadonlyMap<number, FeaturedStats> },
+  relationships: readonly SimRelationship[] = [],
 ): SimColonist | null {
-  const candidates = eligibleParticipants(seed, presentColonists);
+  const candidates = eligibleParticipants(seed, presentColonists, relationships);
   if (candidates.length === 0) return null;
   const weights = candidates.map((c) =>
     spotlight ? spotlightWeight(spotlight.day, spotlight.featured.get(c.id)) : 1,
   );
   return candidates[weightedPick(weights, roll)]!;
+}
+
+/**
+ * Casts a pair seed: each qualifying present pair is weighted by
+ * `spotlightWeight(a) x spotlightWeight(b)`; one roll picks one. Null when no pair qualifies.
+ */
+export function castPair(
+  seed: BeatSeed,
+  presentColonists: SimColonist[],
+  roll: number,
+  spotlight?: { day: number; featured: ReadonlyMap<number, FeaturedStats> },
+  relationships: readonly SimRelationship[] = [],
+): [SimColonist, SimColonist] | null {
+  const pairs = enumeratePairs(seed, presentColonists, relationships);
+  if (pairs.length === 0) return null;
+  const weight = (c: SimColonist) =>
+    spotlight ? spotlightWeight(spotlight.day, spotlight.featured.get(c.id)) : 1;
+  return pairs[
+    weightedPick(
+      pairs.map(([a, b]) => weight(a) * weight(b)),
+      roll,
+    )
+  ]!;
 }
 
 export function pickSeed(seeds: BeatSeed[], roll: number): BeatSeed {
