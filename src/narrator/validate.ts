@@ -103,6 +103,7 @@ export function resolutionNarrationLeavesBeatOpen(narration: string): boolean {
 function mustExistRefs(effect: Effect): number[] {
   switch (effect.type) {
     case 'relationship_delta':
+    case 'relationship_step':
     case 'update_relationship_note':
       return [effect.source, effect.target];
     case 'mood_delta':
@@ -240,6 +241,13 @@ function toSimEffect(effect: Effect): SimEffect {
       return { type: 'inventory_delta', itemKey: effect.itemKey, amount: effect.amount };
     case 'reputation_delta':
       return { type: 'reputation_delta', amount: effect.amount };
+    case 'relationship_step':
+      return {
+        type: 'relationship_step',
+        source: effect.source,
+        target: effect.target,
+        step: effect.step,
+      };
     case 'schedule_followup':
       return {
         type: 'schedule_followup',
@@ -364,6 +372,30 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
         }
       }
 
+      if (effect.type === 'relationship_step') {
+        if (effect.source === effect.target) {
+          drops.push({
+            effectIndex: index,
+            reason: 'relationship_step source and target must differ',
+          });
+          return;
+        }
+        if (effect.source === PLAYER_ID && effect.target === PLAYER_ID) {
+          drops.push({
+            effectIndex: index,
+            reason: 'relationship_step needs at least one colonist',
+          });
+          return;
+        }
+        if (
+          (effect.source === PLAYER_ID || effect.target === PLAYER_ID) &&
+          ctx.task !== 'resolve_player_action'
+        ) {
+          drops.push({ effectIndex: index, reason: 'step_requires_keeper_action' });
+          return;
+        }
+      }
+
       for (const id of mustExistRefs(effect)) {
         if (id === PLAYER_ID) continue;
         if (!ctx.allColonistIds.includes(id)) {
@@ -388,6 +420,19 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
       ) {
         drops.push({ effectIndex: index, reason: `unknown item "${effect.itemKey}"` });
         return;
+      }
+
+      if (effect.type === 'relationship_step') {
+        const outsider = [effect.source, effect.target].find(
+          (id) => id !== PLAYER_ID && !ctx.participants.includes(id),
+        );
+        if (outsider !== undefined) {
+          drops.push({
+            effectIndex: index,
+            reason: `relationship_step colonist ${outsider} is not a beat participant`,
+          });
+          return;
+        }
       }
 
       for (const id of mustBePresentRefs(effect)) {
@@ -423,10 +468,24 @@ export function validateAiResponse(raw: string, ctx: ValidationContext): Validat
     afterFollowupRules.push(item);
   }
 
+  // Rule: at most one relationship_step per response (docs/05).
+  let stepKept = false;
+  const afterStepRules: { index: number; effect: Effect }[] = [];
+  for (const item of afterFollowupRules) {
+    if (item.effect.type === 'relationship_step') {
+      if (stepKept) {
+        drops.push({ effectIndex: item.index, reason: 'relationship_step_per_response_cap' });
+        continue;
+      }
+      stepKept = true;
+    }
+    afterStepRules.push(item);
+  }
+
   // Rule: at most MAX_MEMORIES_PER_COLONIST_PER_RESPONSE add_memory effects per colonist.
   const memoryCountByColonist = new Map<number, number>();
   const afterMemoryCap: { index: number; effect: Effect }[] = [];
-  for (const item of afterFollowupRules) {
+  for (const item of afterStepRules) {
     if (item.effect.type === 'add_memory') {
       const count = memoryCountByColonist.get(item.effect.colonistId) ?? 0;
       if (count >= MAX_MEMORIES_PER_COLONIST_PER_RESPONSE) {

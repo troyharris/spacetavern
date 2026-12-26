@@ -2,9 +2,15 @@
 // (docs/11) — `SimJournalEntry`/`SimRelationship`/`SimState` are imported type-only from
 // ./types.js, which in turn imports `SimEffect` type-only from here (erased at compile time,
 // no runtime cycle).
-import type { SimJournalEntry, SimMenuItem, SimRelationship, SimState } from './types.js';
+import type {
+  SimJournalEntry,
+  SimMenuItem,
+  SimRelationship,
+  SimRelationshipStep,
+  SimState,
+} from './types.js';
 import { effectiveUnitCost } from './tick.js';
-import { recomputeKinds } from './relationships.js';
+import { applyRelationshipStep, recomputeKinds } from './relationships.js';
 import {
   AFFINITY_MAX,
   AFFINITY_MIN,
@@ -42,6 +48,12 @@ export type SimEffect =
   | { type: 'inventory_delta'; itemKey: string; amount: number }
   | { type: 'reputation_delta'; amount: number }
   | {
+      type: 'relationship_step';
+      source: number;
+      target: number;
+      step: SimRelationshipStep;
+    }
+  | {
       type: 'schedule_followup';
       hint: string;
       participants: number[];
@@ -51,7 +63,7 @@ export type SimEffect =
 
 // Mirrors src/shared/effects.ts's EFFECTS_VERSION — duplicated because sim/ can't import
 // shared/. Bump both together when the vocabulary changes.
-const EFFECTS_VERSION = 'effects/v1';
+const EFFECTS_VERSION = 'effects/v2';
 
 export interface ApplyEffectsResult {
   state: SimState;
@@ -225,6 +237,24 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
         };
         break;
       }
+      case 'relationship_step': {
+        // Gated milestone (docs/05): applied only when the sim's gates are met; a refusal is
+        // journaled and is not an applied effect. Unknown colonists are ignored (validated earlier).
+        const known = (id: number): boolean => id === 0 || colonistIndex(id) >= 0;
+        if (effect.source === effect.target || !known(effect.source) || !known(effect.target)) {
+          continue;
+        }
+        const stepped = applyRelationshipStep(
+          { day: state.day, relationships },
+          effect.source,
+          effect.target,
+          effect.step,
+        );
+        relationships = stepped.relationships;
+        entries.push(...stepped.entries);
+        if (!stepped.accepted) continue;
+        break;
+      }
       case 'schedule_followup': {
         // Not part of SimState either (docs/10: followups table); journaled for the
         // orchestrator to persist. Never scheduled into a beat at slice (see plan decision #7).
@@ -242,7 +272,7 @@ export function applyEffects(state: SimState, effects: SimEffect[]): ApplyEffect
   }
 
   // Kinds are sim-derived (docs/05): recompute once after the whole batch, journaling changes.
-  const kinds = recomputeKinds(relationships);
+  const kinds = recomputeKinds(relationships, state.day);
   entries.push(...kinds.entries);
 
   return {

@@ -247,6 +247,7 @@ export function renderJournalLine(payload: JournalPayload, ctx: RenderContext): 
     case 'memory_added':
     case 'followup_scheduled':
     case 'relationship_kind_changed':
+    case 'relationship_step_refused':
     case 'offscreen_day_simulated':
     case 'cast_batch_generated':
     case 'diary_entry_added':

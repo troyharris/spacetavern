@@ -6,7 +6,17 @@ import { CURRENT_SCHEMA_VERSION } from './migrations/index.js';
 // orchestrator owns transaction boundaries (docs/10: one tick = one transaction).
 
 export type ColonistStatus = 'active';
-export type RelationshipKind = 'neutral' | 'friends' | 'rivals';
+export type RelationshipKind =
+  'neutral' | 'friends' | 'rivals' | 'lovers' | 'partners' | 'estranged';
+
+const RELATIONSHIP_KINDS: readonly string[] = [
+  'neutral',
+  'friends',
+  'rivals',
+  'lovers',
+  'partners',
+  'estranged',
+];
 
 export interface ColonistInput {
   id: number;
@@ -567,12 +577,12 @@ function parseRelationshipKind(
   targetId: number,
   gameId: number,
 ): RelationshipKind {
-  if (value !== 'neutral' && value !== 'friends' && value !== 'rivals') {
+  if (!RELATIONSHIP_KINDS.includes(value)) {
     throw new Error(
       `loadGame: invalid relationship kind ${value} for ${sourceId}->${targetId} in game ${gameId}`,
     );
   }
-  return value;
+  return value as RelationshipKind;
 }
 
 function parseFinishedReason(value: string | null, gameId: number): FinishedReason | null {

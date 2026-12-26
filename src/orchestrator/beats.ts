@@ -22,6 +22,7 @@ import { isBeatWorkInFlight, trackBeatWork } from './inFlight.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import type Database from 'better-sqlite3';
 import { applyEffects } from '../sim/effects.js';
+import { availableRelationshipSteps } from '../sim/relationships.js';
 import { isPayday } from '../sim/economy.js';
 import { rankHotMemories } from '../sim/memory.js';
 import { UNPROMPTED_ACTIONS_PER_EVENING } from '../sim/tuning.js';
@@ -246,6 +247,7 @@ export function planBeatForTick(
         memoriesByColonist,
         diariesByColonist,
         playerName,
+        availableSteps: (a, b) => availableRelationshipSteps(state, a, b),
       }),
   };
 }
@@ -704,6 +706,7 @@ export function actUnprompted(
           memoriesByColonist,
           diariesByColonist,
           playerName: snapshot.player.name,
+          availableSteps: (a, b) => availableRelationshipSteps(state, a, b),
         }),
     });
     const payload = journalPayload.parse({ type: 'player_acted', beatId, text });

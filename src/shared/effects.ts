@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// The effect vocabulary (docs/09 "effects/v1"), slice scope: the full table minus
+// The effect vocabulary (docs/09 "effects/v2"), slice scope: the full table minus
 // `push_economy_index` and `set_flag` (docs/09 "Scope tiers: Slice"). This is the load-bearing
 // contract between AI responses and the sim reducer (src/sim/effects.ts).
 //
@@ -11,7 +11,8 @@ import { z } from 'zod';
 // numbers: out-of-range numbers are clamped, not rejected (docs/09 step 4) — see
 // EFFECT_AMOUNT_CAPS below, applied by the validator, not by this schema.
 
-export const EFFECTS_VERSION = 'effects/v1';
+// v2 (Phase 4 Step 6) adds the gated `relationship_step`; v1 journal rows stay readable.
+export const EFFECTS_VERSION = 'effects/v2';
 
 // docs/09 magnitude caps, keyed by effect type. Applied by the validator's clamp step, not by
 // zod parsing. `entity` for money_delta has two different caps (tavern vs colonist) — handled
@@ -41,8 +42,11 @@ export const EFFECT_TYPES = [
   'money_delta',
   'inventory_delta',
   'reputation_delta',
+  'relationship_step',
   'schedule_followup',
 ] as const;
+
+export const RELATIONSHIP_STEPS = ['become_lovers', 'become_partners', 'separate'] as const;
 
 const objectSchema = <
   const Properties extends Record<string, unknown>,
@@ -135,6 +139,15 @@ export const EFFECT_JSON_SCHEMA = {
       'type',
       'amount',
     ]),
+    objectSchema(
+      {
+        type: { const: 'relationship_step' },
+        source: { type: 'integer' },
+        target: { type: 'integer' },
+        step: { type: 'string', enum: RELATIONSHIP_STEPS },
+      },
+      ['type', 'source', 'target', 'step'],
+    ),
     objectSchema(
       {
         type: { const: 'schedule_followup' },
@@ -346,6 +359,15 @@ const reputationDelta = z
   })
   .strict();
 
+const relationshipStep = z
+  .object({
+    type: z.literal('relationship_step'),
+    source: z.number().int(),
+    target: z.number().int(),
+    step: z.enum(RELATIONSHIP_STEPS),
+  })
+  .strict();
+
 const scheduleFollowup = z
   .object({
     type: z.literal('schedule_followup'),
@@ -366,6 +388,7 @@ export const effectSchema = z.discriminatedUnion('type', [
   moneyDelta,
   inventoryDelta,
   reputationDelta,
+  relationshipStep,
   scheduleFollowup,
 ]);
 
@@ -379,6 +402,7 @@ export type ColonistLeavesTavernEffect = z.infer<typeof colonistLeavesTavern>;
 export type MoneyDeltaEffect = z.infer<typeof moneyDelta>;
 export type InventoryDeltaEffect = z.infer<typeof inventoryDelta>;
 export type ReputationDeltaEffect = z.infer<typeof reputationDelta>;
+export type RelationshipStepEffect = z.infer<typeof relationshipStep>;
 export type ScheduleFollowupEffect = z.infer<typeof scheduleFollowup>;
 
 // The shared response shape (docs/09 "Response envelope"). `stance` is only meaningful for

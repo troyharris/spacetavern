@@ -194,3 +194,13 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
   ratio is 0.493 against the 0.5 limit, deliberately re-blessed in `colony-30-day.json`.
   Canonical fixtures **the missing crate** and **the company rep** live in
   `orchestrator/schedulerFixtures.test.ts`.
+- 2026-12-25 — Phase 4 Step 6 added the romance tests. `sim/relationships.test.ts` pins every
+  `relationship_step` gate at its boundary (keeper pair uses only the colonist→player edge; colonist pairs
+  need both; missing edge reads 0/0), one partner at a time including the keeper, `too_soon`, derived
+  estrangement and its stickiness, the rivals exit, `kindSinceDay` stamping, and a scripted
+  `neutral → lovers → partners → estranged` arc. `sim/effects.test.ts` asserts a refused step journals
+  no `effect_applied`; `narrator/validate.test.ts` covers the validator rules; `shared/effects.test.ts`
+  holds the `oneOf` parity entry and old-row readability. The canonical fixture **the romance landing**
+  lives in `orchestrator/romanceFixtures.test.ts`. Also hardened `server/app.test.ts`, whose Step 5-era
+  assumptions (a decision beat always opens as `awaiting_input`; no beat on the last tick) made it flaky
+  (about 1 run in 8).

@@ -219,13 +219,31 @@ export const memoryAddedPayload = z.object({
 });
 
 // Bookkeeping (never player-facing): a derived relationship kind changed (docs/05, Phase 3).
-const relationshipKind = z.enum(['neutral', 'friends', 'rivals']);
+const relationshipKind = z.enum([
+  'neutral',
+  'friends',
+  'rivals',
+  'lovers',
+  'partners',
+  'estranged',
+]);
+// `cause` is absent on rows journaled before Phase 4 Step 6.
 export const relationshipKindChangedPayload = z.object({
   type: z.literal('relationship_kind_changed'),
   source: z.number().int(),
   target: z.number().int(),
   from: relationshipKind,
   to: relationshipKind,
+  cause: z.enum(['derived', 'step']).optional(),
+});
+
+// Bookkeeping (never player-facing): the sim refused a proposed `relationship_step` (docs/05).
+export const relationshipStepRefusedPayload = z.object({
+  type: z.literal('relationship_step_refused'),
+  source: z.number().int(),
+  target: z.number().int(),
+  step: z.enum(['become_lovers', 'become_partners', 'separate']),
+  reason: z.enum(['wrong_kind', 'thresholds', 'too_soon', 'already_committed']),
 });
 
 // Bookkeeping (never player-facing): the coarse off-screen daily step (docs/03, Phase 3).
@@ -416,6 +434,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   followupExpiredPayload,
   followupConsumedPayload,
   relationshipKindChangedPayload,
+  relationshipStepRefusedPayload,
   offscreenDaySimulatedPayload,
   beatCreatedPayload,
   beatOpenedPayload,
@@ -462,6 +481,7 @@ export type ValidationClampedPayload = z.infer<typeof validationClampedPayload>;
 export type MemoryAddedPayload = z.infer<typeof memoryAddedPayload>;
 export type OffscreenDaySimulatedPayload = z.infer<typeof offscreenDaySimulatedPayload>;
 export type RelationshipKindChangedPayload = z.infer<typeof relationshipKindChangedPayload>;
+export type RelationshipStepRefusedPayload = z.infer<typeof relationshipStepRefusedPayload>;
 export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
 export type FollowupExpiredPayload = z.infer<typeof followupExpiredPayload>;
 export type FollowupConsumedPayload = z.infer<typeof followupConsumedPayload>;

@@ -82,8 +82,9 @@ function effectTargets(
 ): number[] {
   switch (effect.type) {
     case 'relationship_delta':
+    case 'relationship_step':
     case 'update_relationship_note':
-      return [effect.source, effect.target];
+      return effect.source === effect.target ? [effect.source] : [effect.source, effect.target];
     case 'mood_delta':
     case 'add_memory':
     case 'update_bio_fact':

@@ -131,6 +131,12 @@ export interface NarrateVariant {
   openingNarration?: string | null;
 }
 
+/** Appended to every playable beat task (docs/05, docs/09): steps are proposed, never merely narrated. */
+const RELATIONSHIP_STEP_INSTRUCTION =
+  'Propose `relationship_step` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose.';
+const RELATIONSHIP_STEP_KEEPER_NOTE =
+  "A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening.";
+
 const NARRATE_BEAT_INSTRUCTIONS = {
   decision:
     'Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it.',
@@ -143,13 +149,15 @@ const NARRATE_BEAT_INSTRUCTIONS = {
 } as const;
 
 export function narrateBeatSystemInstruction(variant: NarrateVariant): string {
-  if (variant.mode === 'autonomous') return NARRATE_BEAT_INSTRUCTIONS.autonomous;
-  if (variant.mode === 'window') {
-    return variant.phase === 'closing'
-      ? NARRATE_BEAT_INSTRUCTIONS.windowClosing
-      : NARRATE_BEAT_INSTRUCTIONS.windowOpening;
-  }
-  return NARRATE_BEAT_INSTRUCTIONS.decision;
+  const base =
+    variant.mode === 'autonomous'
+      ? NARRATE_BEAT_INSTRUCTIONS.autonomous
+      : variant.mode === 'window'
+        ? variant.phase === 'closing'
+          ? NARRATE_BEAT_INSTRUCTIONS.windowClosing
+          : NARRATE_BEAT_INSTRUCTIONS.windowOpening
+        : NARRATE_BEAT_INSTRUCTIONS.decision;
+  return `${base} ${RELATIONSHIP_STEP_INSTRUCTION} ${RELATIONSHIP_STEP_KEEPER_NOTE}`;
 }
 
 export async function narrateBeat(
@@ -216,7 +224,7 @@ export async function resolvePlayerAction(
   followups: FollowupContext,
   menuItemKeys?: string[],
 ): Promise<TaskResult> {
-  const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely.`;
+  const system = `${WORLD_BIBLE}\n\nTask: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely. ${RELATIONSHIP_STEP_INSTRUCTION}`;
   const user = `${beatBriefText(brief)}\n\nThe keeper says/does: "${playerText}"`;
   const ctx: ValidationContext = {
     task: 'resolve_player_action',

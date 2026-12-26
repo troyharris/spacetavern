@@ -136,6 +136,66 @@ describe('hot context v2', () => {
   });
 });
 
+describe('relationship step lines and peer romance (docs/05)', () => {
+  const build = (
+    state: SimState,
+    participantIds: number[],
+    availableSteps?: (a: number, b: number) => string[],
+  ) =>
+    buildBeatBrief({
+      beatId: 1,
+      seed,
+      state,
+      participantIds,
+      memoriesByColonist: {},
+      playerName: 'Riley',
+      ...(availableSteps ? { availableSteps } : {}),
+    });
+
+  it('lists each pair and each participant-with-keeper that has steps, and omits the rest', () => {
+    const state = state25(10);
+    const [a, b] = [state.colonists[0]!.name, state.colonists[1]!.name];
+    const brief = build(state, [1, 2], (x, y) =>
+      x === 1 && y === 2
+        ? ['become_lovers']
+        : x === 2 && y === 0
+          ? ['become_lovers', 'separate']
+          : [],
+    );
+    const lines = brief.simFacts.filter((f) => f.startsWith('Relationship steps available'));
+    expect(lines).toEqual([
+      `Relationship steps available for ${a} and ${b}: become_lovers.`,
+      `Relationship steps available for ${b} and Riley: become_lovers, separate.`,
+    ]);
+    expect(brief.hotContext).not.toContain('Relationship steps available');
+  });
+
+  it('adds no line at all when nothing is available, or when no helper is supplied', () => {
+    expect(
+      build(state25(10), [1, 2], () => []).simFacts.some((f) => f.includes('Relationship steps')),
+    ).toBe(false);
+    expect(build(state25(10), [1, 2]).simFacts.some((f) => f.includes('Relationship steps'))).toBe(
+      false,
+    );
+  });
+
+  it('peer lines show romance only when it is above zero', () => {
+    const rel = (target: number, romance: number): SimRelationship => ({
+      ...edge(1, target, 40, 'friends'),
+      romance,
+    });
+    const state = state25(10, [rel(2, 35), rel(3, 0)]);
+    const peers = build(state, [1])
+      .hotContext.split('Feelings about others in the room:\n')[1]!
+      .split('\nBio facts:')[0]!
+      .split('\n');
+    expect(peers).toEqual([
+      `- ${state.colonists[1]!.name} (id 2): friends, affinity 40, romance 35.`,
+      `- ${state.colonists[2]!.name} (id 3): friends, affinity 40.`,
+    ]);
+  });
+});
+
 describe('prompt budgets', () => {
   const longText = (n: number) => 'x'.repeat(n);
 

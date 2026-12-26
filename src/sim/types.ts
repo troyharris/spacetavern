@@ -9,8 +9,15 @@ import type { SimEffect } from './effects.js';
 /** Colonist lifecycle status (docs/04). Phase 3 only ever produces 'active'. */
 export type SimColonistStatus = 'active';
 
-/** Relationship kinds produced in Phase 3 (docs/05); richer kinds arrive in Phase 4. */
-export type SimRelationshipKind = 'neutral' | 'friends' | 'rivals';
+/** Relationship kinds (docs/05). `married` and `family` stay reserved and are never produced. */
+export type SimRelationshipKind =
+  'neutral' | 'friends' | 'rivals' | 'lovers' | 'partners' | 'estranged';
+
+/** The gated romance milestones the AI may propose (`relationship_step`, docs/05, docs/09). */
+export type SimRelationshipStep = 'become_lovers' | 'become_partners' | 'separate';
+
+/** Why the sim refused a proposed step (journaled as `relationship_step_refused`). */
+export type SimStepRefusal = 'wrong_kind' | 'thresholds' | 'too_soon' | 'already_committed';
 
 export interface SimColonist {
   id: number;
@@ -56,7 +63,7 @@ export interface SimRelationship {
   note: string | null;
   /** Derived from thresholds and stored for prompt clarity (docs/05). */
   kind: SimRelationshipKind;
-  /** Day the current kind began (docs/05); 0 until a kind changes. Not yet maintained. */
+  /** Day the current kind began (docs/05); 0 until a kind changes. */
   kindSinceDay: number;
 }
 
@@ -235,6 +242,15 @@ export type SimJournalEntry =
       target: number;
       from: SimRelationshipKind;
       to: SimRelationshipKind;
+      /** `step` for an accepted `relationship_step`, `derived` for threshold derivation. */
+      cause?: 'derived' | 'step';
+    }
+  | {
+      type: 'relationship_step_refused';
+      source: number;
+      target: number;
+      step: SimRelationshipStep;
+      reason: SimStepRefusal;
     }
   | {
       type: 'offscreen_day_simulated';

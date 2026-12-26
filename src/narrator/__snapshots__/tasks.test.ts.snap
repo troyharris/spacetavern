@@ -18,7 +18,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — Write the whole beat as it plays out among the people involved, through to a settled reaction or consequence. The keeper may be present but is not asked anything. Close the moment."
+Task: narrate_beat — Write the whole beat as it plays out among the people involved, through to a settled reaction or consequence. The keeper may be present but is not asked anything. Close the moment. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — mode variants (golden; review diffs before re-blessing) > autonomous plays the whole beat through 2`] = `
@@ -80,7 +80,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — The keeper did not step in. Write how the moment plays out and settles."
+Task: narrate_beat — The keeper did not step in. Write how the moment plays out and settles. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — mode variants (golden; review diffs before re-blessing) > window closing carries the stored opening 2`] = `
@@ -145,7 +145,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — Write the opening between the people involved and stop at the brink, with the situation unresolved. Do not address the keeper or ask what they do."
+Task: narrate_beat — Write the opening between the people involved and stop at the brink, with the situation unresolved. Do not address the keeper or ask what they do. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — prompt assembly (golden; review diffs before re-blessing) > produces a stable system and user prompt 1`] = `
@@ -166,7 +166,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it."
+Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — prompt assembly (golden; review diffs before re-blessing) > produces a stable system and user prompt 2`] = `
@@ -216,7 +216,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it."
+Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — scheduler briefs (golden; review diffs before re-blessing) > a follow-up brief wraps the stored hint in the authored situation 2`] = `
@@ -267,7 +267,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — Write the opening between the people involved and stop at the brink, with the situation unresolved. Do not address the keeper or ask what they do."
+Task: narrate_beat — Write the opening between the people involved and stop at the brink, with the situation unresolved. Do not address the keeper or ask what they do. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — scheduler briefs (golden; review diffs before re-blessing) > a pair brief carries both participants’ hot context 2`] = `
@@ -330,7 +330,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it."
+Task: narrate_beat — write the opening of a beat. Address the keeper directly, present tense, and end mid-moment, awaiting their response. Do not resolve it. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose. A step that involves the keeper can be proposed only in response to the keeper's own action, never in a beat opening."
 `;
 
 exports[`narrateBeat — scheduler briefs (golden; review diffs before re-blessing) > a tavern decision names no participant and lists no hot context 2`] = `
@@ -371,7 +371,7 @@ THE EFFECT VOCABULARY: state changes only happen through effects you list in you
 
 Respond only with the JSON object described in the task instructions — no prose outside it, no markdown fences unless explicitly shown an example that uses them.
 
-Task: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely."
+Task: resolve_player_action — the keeper has responded to the beat below. Interpret their input, narrate what happens, and classify your narration with a "stance" (played/reframed/deflected per the deflection policy above). This is the keeper's only response turn for this beat. End on a settled reaction or consequence and return control to the passage of time. Never ask what the keeper does next, say that anyone awaits their response, offer another choice, or otherwise invite a second response. Resolve the beat completely. Propose \`relationship_step\` only for a listed step, and only when the narration shows that moment. Never narrate a change in relationship status that you do not propose."
 `;
 
 exports[`resolvePlayerAction — unprompted brief (golden; review diffs before re-blessing) > produces a stable system and user prompt for a named participant 2`] = `

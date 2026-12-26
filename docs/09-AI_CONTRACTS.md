@@ -239,3 +239,18 @@ quote):` with opening + entries. Never shown to the player.
     `ai_unavailable`. **Deliberate exception:** no game exists yet, so nothing is persisted and no
     `ai_log` row is written (`ai_log.game_id` is NOT NULL; `10`).
   - **Call accounting** is in ADR-0005's dated note.
+- 2026-12-25 — Phase 4 Step 6 shipped `effects/v2` (`PHASE_4_IMPLEMENTATION_PLAN.md`, Contract 5):
+  - `EFFECTS_VERSION` is `'effects/v2'` in `shared/effects.ts` and the sim mirror; the zod union, provider
+    `oneOf`, `SimEffect`, `toSimEffect`, and the parity tests carry `relationship_step`. Old `effects/v1`
+    journal rows parse unchanged.
+  - Validation drop reasons: `step_requires_keeper_action` (an edge with the keeper outside
+    `resolve_player_action`), `relationship_step_per_response_cap`, a non-participant colonist, self, and
+    unknown ids. A step the sim refuses is journaled as `relationship_step_refused` and writes no
+    `effect_applied`.
+  - Prompt text: every playable beat instruction ends with "Propose `relationship_step` only for a listed
+    step, and only when the narration shows that moment. Never narrate a change in relationship status that
+    you do not propose." `narrate_beat` variants add that a step involving the keeper is proposed only in
+    response to the keeper's own action. Briefs add `Relationship steps available for A and B: …` lines.
+  - **Prompt snapshots re-blessed (8, `narrator/__snapshots__/tasks.test.ts.snap`):** each changed only by
+    the appended instruction sentence(s) above. **Live evals were not run**; the romance behavior is
+    unverified against a real model (eval scenario `the-romance-landing` is added for Step 12).

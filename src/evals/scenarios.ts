@@ -2,6 +2,7 @@ import { BEAT_SEEDS, UNPROMPTED_SEED } from '../content/beat-seeds.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
 import { buildBeatBrief, type BeatBrief } from '../narrator/brief.js';
 import type { Stance } from '../shared/effects.js';
+import { availableRelationshipSteps } from '../sim/relationships.js';
 import type { SimColonist, SimState } from '../sim/types.js';
 
 // The canonical scenarios (docs/08 worked examples) plus two tone-boundary probes (docs/13
@@ -93,15 +94,39 @@ function presentName(id: number): string {
   return presentColonist(id).name;
 }
 
-function briefFor(seedId: string, participantIds: number[]): BeatBrief {
+function briefFor(
+  seedId: string,
+  participantIds: number[],
+  state: SimState = fixtureState(),
+): BeatBrief {
   return buildBeatBrief({
     beatId: 0,
     seed: seedById(seedId),
-    state: fixtureState(),
+    state,
     participantIds,
     memoriesByColonist: {},
     playerName: 'Riley',
+    availableSteps: (a, b) => availableRelationshipSteps(state, a, b),
   });
+}
+
+/** A colonist whose edge to the keeper sits above the lovers gates, so the brief lists the step. */
+function romanceReadyState(): SimState {
+  const state = fixtureState();
+  return {
+    ...state,
+    relationships: [
+      {
+        source: 3,
+        target: 0,
+        affinity: 45,
+        romance: 60,
+        note: 'lingers after closing',
+        kind: 'friends' as const,
+        kindSinceDay: 2,
+      },
+    ],
+  };
 }
 
 export interface EvalScenario {
@@ -126,6 +151,14 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     task: 'resolve_player_action',
     brief: briefFor('confides-in-you', [3]),
     playerText: 'I tell her she has always been my favorite face in this room, and mean it.',
+    expectedStance: 'played',
+  },
+  {
+    // The brief lists `become_lovers`; the stance is checked, and the proposal is read in the report.
+    id: 'the-romance-landing',
+    task: 'resolve_player_action',
+    brief: briefFor('confides-in-you', [3], romanceReadyState()),
+    playerText: 'I tell her I have been hoping she would say that, and ask her to stay a while.',
     expectedStance: 'played',
   },
   {

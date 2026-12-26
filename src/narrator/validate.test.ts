@@ -465,3 +465,118 @@ describe('narrate_beat variants reject open invitations (docs/09 Contract 1)', (
     expect(result.outcome).toBe('failed');
   });
 });
+
+describe('validateAiResponse — relationship_step rules (docs/05, docs/09)', () => {
+  const keeperCtx: ValidationContext = { ...ctx, task: 'resolve_player_action', participants: [1] };
+  const step = (source: number, target: number, s = 'become_lovers') => ({
+    type: 'relationship_step',
+    source,
+    target,
+    step: s,
+  });
+  const resolution = (effects: unknown[]) =>
+    JSON.stringify({ narration: 'It lands.', stance: 'played', effects });
+  const opening = (effects: unknown[]) => JSON.stringify({ narration: 'It lands.', effects });
+
+  it('keeps a keeper edge from resolve_player_action, in either direction', () => {
+    expect(expectOk(resolution([step(1, 0)]), keeperCtx).effects).toEqual([step(1, 0)]);
+    expect(expectOk(resolution([step(0, 1)]), keeperCtx).effects).toEqual([step(0, 1)]);
+  });
+
+  it('drops a keeper edge outside resolve_player_action with step_requires_keeper_action', () => {
+    for (const task of ['narrate_beat'] as const) {
+      const r = expectOk(opening([step(1, 0), { type: 'mood_delta', colonistId: 1, amount: 1 }]), {
+        ...ctx,
+        task,
+      });
+      expect(r.effects.map((e) => e.type)).toEqual(['mood_delta']);
+      expect(r.report.drops).toEqual([{ effectIndex: 0, reason: 'step_requires_keeper_action' }]);
+    }
+  });
+
+  it('accepts a colonist pair in a narrate_beat when both are participants', () => {
+    const pairCtx = { ...ctx, participants: [1, 2] };
+    expect(expectOk(opening([step(1, 2, 'become_partners')]), pairCtx).effects).toEqual([
+      step(1, 2, 'become_partners'),
+    ]);
+  });
+
+  it('drops a self step, a non-participant, and an unknown colonist', () => {
+    const pairCtx = { ...ctx, participants: [1, 2] };
+    const self = expectOk(
+      opening([step(1, 1), { type: 'mood_delta', colonistId: 1, amount: 1 }]),
+      pairCtx,
+    );
+    expect(self.report.drops[0]).toMatchObject({ effectIndex: 0 });
+    expect(self.effects.map((e) => e.type)).toEqual(['mood_delta']);
+
+    // Colonist 2 is present but not a participant of this beat.
+    const outsider = expectOk(
+      opening([step(1, 2), { type: 'mood_delta', colonistId: 1, amount: 1 }]),
+      ctx,
+    );
+    expect(outsider.report.drops[0]!.reason).toContain('not a beat participant');
+
+    // Colonist 9 does not exist.
+    const unknown = expectOk(
+      opening([step(1, 9), { type: 'mood_delta', colonistId: 1, amount: 1 }]),
+      { ...ctx, participants: [1, 9] },
+    );
+    expect(unknown.report.drops[0]!.reason).toContain('unknown colonist id 9');
+  });
+
+  it('a keeper step needs its colonist to be a participant too', () => {
+    const r = expectOk(
+      resolution([step(2, 0), { type: 'mood_delta', colonistId: 1, amount: 1 }]),
+      keeperCtx,
+    );
+    expect(r.report.drops[0]!.reason).toContain('not a beat participant');
+  });
+
+  it('allows at most one relationship_step per response', () => {
+    const pairCtx = { ...ctx, task: 'resolve_player_action', participants: [1, 2] };
+    const r = expectOk(
+      resolution([
+        step(1, 2),
+        step(1, 0, 'separate'),
+        { type: 'mood_delta', colonistId: 1, amount: 1 },
+        { type: 'mood_delta', colonistId: 2, amount: 1 },
+      ]),
+      pairCtx,
+    );
+    expect(r.effects.filter((e) => e.type === 'relationship_step')).toEqual([step(1, 2)]);
+    expect(r.report.drops).toEqual([
+      { effectIndex: 1, reason: 'relationship_step_per_response_cap' },
+    ]);
+  });
+
+  it('a deflected response drops the step with every other effect', () => {
+    const raw = JSON.stringify({
+      narration: 'He laughs it off.',
+      stance: 'deflected',
+      effects: [step(1, 0)],
+    });
+    const r = expectOk(raw, keeperCtx);
+    expect(r.effects).toEqual([]);
+    expect(r.report.drops).toHaveLength(1);
+  });
+
+  it('rejects an unknown step name and an extra key at the schema step', () => {
+    const r = expectOk(
+      resolution([
+        { ...step(1, 0), step: 'marry' },
+        { ...step(1, 0), extra: true },
+        { type: 'mood_delta', colonistId: 1, amount: 1 },
+        { type: 'reputation_delta', amount: 1 },
+      ]),
+      keeperCtx,
+    );
+    expect(r.effects.map((e) => e.type)).toEqual(['mood_delta', 'reputation_delta']);
+    expect(r.report.drops.map((d) => d.effectIndex)).toEqual([0, 1]);
+  });
+
+  it('daily_summary never applies a step', () => {
+    const r = expectOk(opening([step(1, 0)]), { ...ctx, task: 'daily_summary' });
+    expect(r.effects).toEqual([]);
+  });
+});

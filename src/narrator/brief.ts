@@ -116,7 +116,8 @@ function peerRelationshipLines(c: SimColonist, state: SimState): string[] {
     .map((r) => {
       const other = presentById.get(r.target)!;
       const note = r.note ? ` Note: ${r.note}` : '';
-      return `- ${other.name} (id ${other.id}): ${r.kind}, affinity ${r.affinity}.${note}`;
+      const romance = r.romance > 0 ? `, romance ${r.romance}` : '';
+      return `- ${other.name} (id ${other.id}): ${r.kind}, affinity ${r.affinity}${romance}.${note}`;
     });
 }
 
@@ -177,6 +178,32 @@ export function renderBeatPrompt(brief: BeatBrief): string {
   ].join('\n\n');
 }
 
+/**
+ * Sim-fact lines naming the `relationship_step`s that are available right now (docs/05): one per
+ * participant pair, then one per participant with the keeper. A pair with nothing available gets
+ * no line. The sim helper is injected (narrator imports sim types only, docs/11).
+ */
+function relationshipStepFacts(
+  participants: SimColonist[],
+  playerName: string,
+  availableSteps: (a: number, b: number) => string[],
+): string[] {
+  const lines: string[] = [];
+  const add = (a: number, b: number, nameA: string, nameB: string): void => {
+    const steps = availableSteps(a, b);
+    if (steps.length) {
+      lines.push(`Relationship steps available for ${nameA} and ${nameB}: ${steps.join(', ')}.`);
+    }
+  };
+  for (let i = 0; i < participants.length; i++) {
+    for (let j = i + 1; j < participants.length; j++) {
+      add(participants[i]!.id, participants[j]!.id, participants[i]!.name, participants[j]!.name);
+    }
+  }
+  for (const c of participants) add(c.id, PLAYER_ID, c.name, playerName);
+  return lines;
+}
+
 export function buildBeatBrief(params: {
   beatId: number;
   seed: { id: string; class: string; situation: string };
@@ -186,6 +213,8 @@ export function buildBeatBrief(params: {
   memoriesByColonist: Record<number, HotMemory[]>;
   diariesByColonist?: Record<number, DiaryContext>;
   playerName: string;
+  /** Steps whose sim gates are met for a pair (the orchestrator binds the sim helper to its state). */
+  availableSteps?: (a: number, b: number) => string[];
 }): BeatBrief {
   const { beatId, seed, state, participantIds, memoriesByColonist, playerName } = params;
   const participants = participantIds
@@ -207,7 +236,13 @@ export function buildBeatBrief(params: {
     day: state.day,
     tick: state.tick,
     situation: seed.situation,
-    simFacts: [...menuFacts, ...participants.map((c) => `${c.name} is ${presenceLine(c)}.`)],
+    simFacts: [
+      ...menuFacts,
+      ...participants.map((c) => `${c.name} is ${presenceLine(c)}.`),
+      ...(params.availableSteps
+        ? relationshipStepFacts(participants, playerName, params.availableSteps)
+        : []),
+    ],
     // Present colonists only: bounded by tavern seating (docs/03), never the whole cast.
     roomOccupants: state.colonists
       .filter((colonist) => colonist.present)

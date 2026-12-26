@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { AiClient } from '../ai/client.js';
 import { buildBeatBrief } from '../narrator/brief.js';
+import { availableRelationshipSteps } from '../sim/relationships.js';
 import {
   createBeat,
   findLiveBeat,
@@ -155,6 +156,7 @@ export function injectBeat(
         participantIds: input.participants,
         memoriesByColonist: loadHotMemories(db, gameId, input.participants, snapshot.day),
         playerName: snapshot.player.name,
+        availableSteps: (a, b) => availableRelationshipSteps(state, a, b),
       }),
   });
 }

@@ -22,7 +22,7 @@ Everything in `14-MVP_SCOPE.md` Tier 1: the 5-colonist evening, ambient life, on
 ## Phase 2 — The business (economy + stakes)
 
 **Status: Complete — 2026-12-08.** The contract and session boundaries are in
-`PHASE_2_IMPLEMENTATION_PLAN.md`; implementation proceeds in order; the scheduler (Step 5) landed 2026-12-25. Steps 0–11 are complete (2026-12-08; Step 11 delivered the layer-3 balance harness and tuning); Step 12 closed the phase; the exit evidence is in `playtests/PHASE_2_CLOSEOUT.md`. **Phase 3 is next.**
+`PHASE_2_IMPLEMENTATION_PLAN.md`; implementation proceeds in order; the scheduler (Step 5) and romance arcs (Step 6) landed 2026-12-25. Steps 0–11 are complete (2026-12-08; Step 11 delivered the layer-3 balance harness and tuning); Step 12 closed the phase; the exit evidence is in `playtests/PHASE_2_CLOSEOUT.md`. **Phase 3 is next.**
 
 Full economy loop from `06`: menu of 3, pricing, stock/restock, upkeep, paydays, wage/supply indices, between-days screen, ledger UI, insolvency → bankruptcy ending. Headless balance harness (layer 3) with anti-death-spiral runs.
 

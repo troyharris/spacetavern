@@ -183,7 +183,14 @@ export const actResponse = z.object({
   pendingBeat: pendingBeatView.nullable(),
 });
 
-export const relationshipKindView = z.enum(['neutral', 'friends', 'rivals']);
+export const relationshipKindView = z.enum([
+  'neutral',
+  'friends',
+  'rivals',
+  'lovers',
+  'partners',
+  'estranged',
+]);
 
 /** One personnel file (docs/12, Phase 3 Contract 11). Words only: never cash, mood or affinity
  * numbers, memories, or diary text. */

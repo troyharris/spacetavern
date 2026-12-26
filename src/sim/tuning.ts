@@ -143,3 +143,14 @@ export const KIND_ENTER_THRESHOLD = 40;
 export const KIND_KEEP_THRESHOLD = 30;
 export const HOT_MEMORY_COUNT = 5;
 export const MEMORY_DECAY_DAYS: Readonly<Record<number, number>> = { 4: 60, 3: 30, 2: 14, 1: 7 };
+
+// Phase 4 Step 6 (docs/05, Phase 4 Contract 5): romance arcs. A `relationship_step` is applied only
+// when every governing edge meets its gate; `lovers`/`partners` hold while every governing edge
+// keeps affinity >= the keep floor and romance >= the keep floor, else they become `estranged`.
+export const LOVERS_MIN_ROMANCE = 50;
+export const LOVERS_MIN_AFFINITY = 30;
+export const PARTNERS_MIN_DAYS_AS_LOVERS = 7;
+export const PARTNERS_MIN_ROMANCE = 70;
+export const PARTNERS_MIN_AFFINITY = 50;
+export const COMMITTED_KEEP_MIN_AFFINITY = 0;
+export const COMMITTED_KEEP_MIN_ROMANCE = 30;

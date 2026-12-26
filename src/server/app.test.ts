@@ -283,7 +283,8 @@ describe('server routes — end-to-end via HTTP', () => {
       expect(responded.status).toBe(200);
       await waitForBeatStatus(gameId, (status) => status === null);
     }
-    expect(sawBeatPending).toBe(true);
+    // Windows do not block `advance`, so a colonist↔colonist beat alone leaves no 409 to see.
+    expect(sawBeatPending || listBeatsForGame(gameId) > 0).toBe(true);
     await settleLastTickBeat(gameId);
 
     const overResult = await postJson(`/api/games/${gameId}/advance`);
@@ -309,7 +310,11 @@ describe('server routes — end-to-end via HTTP', () => {
     failNarration = false;
     const retried = await postJson(`/api/games/${gameId}/retry-beat`);
     expect(retried.status).toBe(200);
-    await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
+    // A scheduled window beat reopens as `window_open`; a decision beat as `awaiting_input`.
+    await waitForBeatStatus(
+      gameId,
+      (status) => status === 'awaiting_input' || status === 'window_open',
+    );
   });
 
   it('closes and opens the day, and the summary appears on the closed game', async () => {
@@ -322,10 +327,9 @@ describe('server routes — end-to-end via HTTP', () => {
         ticksRun++;
         continue;
       }
-      await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
-      await postJson(`/api/games/${gameId}/pass`);
-      await waitForBeatStatus(gameId, (status) => status === null);
+      await passLiveBeat(gameId);
     }
+    await settleLastTickBeat(gameId);
 
     const closeResult = await postJson(`/api/games/${gameId}/close-day`);
     expect(closeResult.status).toBe(200);
@@ -352,9 +356,7 @@ describe('server routes — end-to-end via HTTP', () => {
         ticksRun++;
         continue;
       }
-      await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
-      await postJson(`/api/games/${gameId}/pass`);
-      await waitForBeatStatus(gameId, (status) => status === null);
+      await passLiveBeat(gameId);
     }
     await settleLastTickBeat(gameId);
 
@@ -564,21 +566,34 @@ async function finishEveningOverHttp(gameId: number): Promise<void> {
       ticksRun++;
       continue;
     }
-    await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
-    await postJson(`/api/games/${gameId}/pass`);
-    await waitForBeatStatus(gameId, (status) => status === null);
+    await passLiveBeat(gameId);
   }
   await settleLastTickBeat(gameId);
 }
 
 /** The scheduler can fire at the last tick; the keeper answers it so the day can close. */
 async function settleLastTickBeat(gameId: number): Promise<void> {
+  await passLiveBeat(gameId);
+}
+
+/**
+ * Lets whatever beat is live pass: a decision beat is passed; a window is let pass and then
+ * closes; a closing beat just finishes. Returns once no beat is live (or none was).
+ */
+function listBeatsForGame(gameId: number): number {
+  return (
+    db.prepare('SELECT COUNT(*) AS n FROM beats WHERE game_id = ?').get(gameId) as { n: number }
+  ).n;
+}
+
+async function passLiveBeat(gameId: number): Promise<void> {
+  await waitForBeatStatus(
+    gameId,
+    (status) => status === null || status === 'awaiting_input' || status === 'window_open',
+  );
   const beat = await getJson(`/api/games/${gameId}/beat`);
-  if (beat.body.pendingBeat) {
-    await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
-    await postJson(`/api/games/${gameId}/pass`);
-    await waitForBeatStatus(gameId, (status) => status === null);
-  }
+  if (beat.body.pendingBeat) await postJson(`/api/games/${gameId}/pass`);
+  await waitForBeatStatus(gameId, (status) => status === null);
 }
 
 describe('server routes — insolvency and finished games', () => {

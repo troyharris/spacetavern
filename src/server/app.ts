@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiClient } from '../ai/client.js';
 import { UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
-import { affinityWord, moodWord, renderGlimpse } from '../content/glimpses.js';
+import { moodWord, relationshipWord, renderGlimpse } from '../content/glimpses.js';
 import { renderEnding, renderJournalLine } from '../content/templates.js';
 import {
   describeInsolvency,
@@ -209,7 +209,7 @@ function toPersonnelView(db: Database.Database, gameId: number, snapshot: GameSn
       backstory: c.backstory,
       relationshipToKeeper: {
         kind: rel?.kind ?? ('neutral' as const),
-        word: affinityWord(rel?.affinity ?? 0),
+        word: relationshipWord(rel?.kind ?? 'neutral', rel?.affinity ?? 0),
       },
       lastSeenDay: c.present ? snapshot.day : (arrivals.get(c.id) ?? null),
       portraitRef: null,

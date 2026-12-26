@@ -118,3 +118,21 @@ estranged`; `married` and `family` stay reserved and are never produced. Each re
   - **Briefs.** A pure helper lists only the steps whose gates are met right now, so the narrator
     proposes only what the sim would accept. Peer lines add `romance R` when R > 0.
   - **Orientation** is narrator-implicit (`04`).
+- 2026-12-25 — Phase 4 Step 6 implemented the above (`PHASE_4_IMPLEMENTATION_PLAN.md`):
+  - **Gate order.** A refused step reports the first failing check: `wrong_kind` (the pair's kind does not
+    allow the step), then for `become_lovers` `already_committed` (either person has a lovers/partners edge
+    with someone else, the keeper included) before `thresholds`; for `become_partners` `thresholds` before
+    `too_soon`, so `too_soon` always means "the stats are fine, wait". `too_soon` measures from the later
+    `kindSinceDay` of the governing edges. A missing governing edge reads as affinity 0, romance 0.
+  - **Edges written.** An accepted step writes the new kind and `kindSinceDay = today` to every directed edge
+    of the pair that exists (the colonist→player edge is created for a keeper pair) and journals one
+    `relationship_kind_changed { cause: 'step' }` per changed edge. A `player→colonist` edge holding a
+    romance kind mirrors the colonist→player edge through derivation.
+  - **Derivation** runs through `recomputeKinds(relationships, day)` after `applyEffects` and after the
+    off-screen step; every kind change (derived or stepped) stamps `kindSinceDay`.
+  - **Brief helper wiring.** `narrator/` imports sim types only (`11`), so `buildBeatBrief` takes the
+    availability check as an injected `availableSteps(a, b)`; the orchestrator binds the sim's
+    `availableRelationshipSteps` to the beat's state. The step lines are fixed when the brief is built;
+    the sim re-checks every gate when the effect applies.
+  - **Personnel.** The personnel word is the romance word for `lovers`, `partners`, and `estranged`; the
+    other kinds keep the Phase 3 affinity words.

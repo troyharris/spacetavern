@@ -112,7 +112,7 @@ export function runEndOfDay(state: SimState, rng: Rng): EndOfDayResult {
   // Off-screen step (docs/03): after wages, before solvency; never touches tavern cash.
   const offscreen = runOffscreenDay(state.day, colonists, state.relationships, payday, rng);
   colonists = offscreen.colonists;
-  const kinds = recomputeKinds(offscreen.relationships);
+  const kinds = recomputeKinds(offscreen.relationships, state.day);
   const offscreenEntries: SimJournalEntry[] = [offscreen.entry, ...kinds.entries];
 
   // Next-day indices: decay is evaluated at D+1 and expired shoves are dropped (docs/03 step 5).

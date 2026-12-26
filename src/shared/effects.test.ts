@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   EFFECT_JSON_SCHEMA,
   EFFECT_TYPES,
+  EFFECTS_VERSION,
   GENERATE_COLONIST_JSON_SCHEMA,
   generateColonistResponse,
   MAX_EFFECTS_PER_RESPONSE,
   RESOLVE_PLAYER_ACTION_JSON_SCHEMA,
   effectSchema,
 } from './effects.js';
+import { journalPayload } from './journal.js';
 
 const samples: Record<(typeof EFFECT_TYPES)[number], Record<string, unknown>> = {
   relationship_delta: {
@@ -36,6 +38,7 @@ const samples: Record<(typeof EFFECT_TYPES)[number], Record<string, unknown>> = 
   money_delta: { type: 'money_delta', entity: 'tavern', colonistId: null, amount: -2 },
   inventory_delta: { type: 'inventory_delta', itemKey: 'swill', amount: -1 },
   reputation_delta: { type: 'reputation_delta', amount: 1 },
+  relationship_step: { type: 'relationship_step', source: 1, target: 0, step: 'become_lovers' },
   schedule_followup: {
     type: 'schedule_followup',
     hint: 'Talk tomorrow.',
@@ -74,6 +77,31 @@ describe('effect JSON Schema parity', () => {
   });
 });
 
+describe('effects/v2 vocabulary', () => {
+  it('is versioned effects/v2 and keeps the v1 effects parseable', () => {
+    expect(EFFECTS_VERSION).toBe('effects/v2');
+    for (const type of EFFECT_TYPES)
+      expect(effectSchema.safeParse(samples[type]).success).toBe(true);
+  });
+
+  it('relationship_step accepts only the three closed steps and no extra keys', () => {
+    const base = samples.relationship_step!;
+    for (const step of ['become_lovers', 'become_partners', 'separate']) {
+      expect(effectSchema.safeParse({ ...base, step }).success).toBe(true);
+    }
+    expect(effectSchema.safeParse({ ...base, step: 'marry' }).success).toBe(false);
+    expect(effectSchema.safeParse({ ...base, extra: 1 }).success).toBe(false);
+    const branch = EFFECT_JSON_SCHEMA.oneOf.find(
+      (b) => b.properties.type.const === 'relationship_step',
+    )!;
+    expect(branch.properties).toHaveProperty('step.enum', [
+      'become_lovers',
+      'become_partners',
+      'separate',
+    ]);
+  });
+});
+
 describe('generate_colonist schema', () => {
   it('is strict-mode friendly: every property required, no additional properties', () => {
     const item = GENERATE_COLONIST_JSON_SCHEMA.properties.colonists.items;
@@ -95,6 +123,67 @@ describe('generate_colonist schema', () => {
     expect(
       generateColonistResponse.safeParse({ colonists: [{ ...five[0], cash: 5 }, ...five.slice(1)] })
         .success,
+    ).toBe(false);
+  });
+});
+
+describe('journal readability across effects/v1 → v2', () => {
+  it('an old effects/v1 effect_applied row and an old kind_changed row (no cause) still parse', () => {
+    expect(
+      journalPayload.parse({
+        type: 'effect_applied',
+        beatId: 1,
+        effect: samples.mood_delta,
+        effectsVersion: 'effects/v1',
+      }),
+    ).toMatchObject({ effectsVersion: 'effects/v1' });
+    expect(
+      journalPayload.parse({
+        type: 'relationship_kind_changed',
+        source: 1,
+        target: 0,
+        from: 'neutral',
+        to: 'friends',
+      }),
+    ).toMatchObject({ to: 'friends' });
+  });
+
+  it('new rows parse: a step effect_applied, a step kind change, and a refusal', () => {
+    expect(
+      journalPayload.parse({
+        type: 'effect_applied',
+        beatId: 1,
+        effect: samples.relationship_step,
+        effectsVersion: 'effects/v2',
+      }).type,
+    ).toBe('effect_applied');
+    expect(
+      journalPayload.parse({
+        type: 'relationship_kind_changed',
+        source: 1,
+        target: 0,
+        from: 'neutral',
+        to: 'lovers',
+        cause: 'step',
+      }).type,
+    ).toBe('relationship_kind_changed');
+    expect(
+      journalPayload.parse({
+        type: 'relationship_step_refused',
+        source: 1,
+        target: 0,
+        step: 'become_partners',
+        reason: 'too_soon',
+      }).type,
+    ).toBe('relationship_step_refused');
+    expect(
+      journalPayload.safeParse({
+        type: 'relationship_step_refused',
+        source: 1,
+        target: 0,
+        step: 'become_lovers',
+        reason: 'because',
+      }).success,
     ).toBe(false);
   });
 });

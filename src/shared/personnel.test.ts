@@ -40,7 +40,13 @@ describe('personnel schemas', () => {
     expect(
       personnelColonistView.safeParse({
         ...file,
-        relationshipToKeeper: { kind: 'lovers', word: 'x' },
+        relationshipToKeeper: { kind: 'lovers', word: 'your lover' },
+      }).success,
+    ).toBe(true);
+    expect(
+      personnelColonistView.safeParse({
+        ...file,
+        relationshipToKeeper: { kind: 'married', word: 'x' },
       }).success,
     ).toBe(false);
   });

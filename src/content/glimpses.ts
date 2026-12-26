@@ -33,3 +33,31 @@ export function affinityWord(affinity: number): string {
   if (affinity <= -40) return 'cold toward you';
   return 'neutral toward you';
 }
+
+/** Personnel-file word for a relationship kind (docs/05, docs/12). Empty when the kind has no word. */
+export function kindWord(kind: string): string {
+  switch (kind) {
+    case 'friends':
+      return 'a friend';
+    case 'rivals':
+      return 'no friend of yours';
+    case 'lovers':
+      return 'your lover';
+    case 'partners':
+      return 'your partner';
+    case 'estranged':
+      return 'estranged from you';
+    default:
+      return '';
+  }
+}
+
+/**
+ * The word shown beside a colonist's kind on the personnel file: the romance kinds speak for
+ * themselves; every other kind keeps the Phase 3 affinity wording (no number leaves the server).
+ */
+export function relationshipWord(kind: string, affinity: number): string {
+  return kind === 'lovers' || kind === 'partners' || kind === 'estranged'
+    ? kindWord(kind)
+    : affinityWord(affinity);
+}

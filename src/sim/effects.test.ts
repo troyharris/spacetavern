@@ -162,7 +162,7 @@ describe('applyEffects — add_memory', () => {
         importance: 5,
         tags: ['drama'],
       },
-      { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
+      { type: 'effect_applied', effect, effectsVersion: 'effects/v2' },
     ]);
   });
 });
@@ -342,7 +342,7 @@ describe('applyEffects — schedule_followup', () => {
         earliestDay: 5,
         expiresDay: 12,
       },
-      { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
+      { type: 'effect_applied', effect, effectsVersion: 'effects/v2' },
     ]);
   });
 });
@@ -403,7 +403,7 @@ describe('applyEffects — inventory_delta', () => {
         costOfGoods: 4,
         source: effect,
       },
-      { type: 'effect_applied', effect, effectsVersion: 'effects/v1' },
+      { type: 'effect_applied', effect, effectsVersion: 'effects/v2' },
     ]);
   });
 
@@ -515,11 +515,111 @@ describe('applyEffects — relationship kinds (docs/05)', () => {
       target: 0,
       from: 'neutral',
       to: 'friends',
+      cause: 'derived',
     });
+    expect(result.state.relationships[0]!.kindSinceDay).toBe(result.state.day);
   });
 
   it('emits nothing when no kind changes', () => {
     const result = applyEffects(baseState(), [{ type: 'mood_delta', colonistId: 1, amount: 3 }]);
     expect(result.entries.some((e) => e.type === 'relationship_kind_changed')).toBe(false);
+  });
+});
+
+describe('applyEffects — relationship_step (docs/05)', () => {
+  const stepState = (relationships: SimState['relationships']) => baseState({ relationships });
+  const edge = (
+    source: number,
+    target: number,
+    affinity: number,
+    romance: number,
+    kind: SimState['relationships'][number]['kind'] = 'neutral',
+    kindSinceDay = 0,
+  ) => ({ source, target, affinity, romance, note: null, kind, kindSinceDay });
+
+  it('an accepted step changes the kind, then journals kind_changed before effect_applied', () => {
+    const effect: SimEffect = {
+      type: 'relationship_step',
+      source: 1,
+      target: 0,
+      step: 'become_lovers',
+    };
+    const result = applyEffects(stepState([edge(1, 0, 30, 50)]), [effect]);
+    expect(result.state.relationships[0]).toMatchObject({ kind: 'lovers', kindSinceDay: 3 });
+    expect(result.entries).toEqual([
+      {
+        type: 'relationship_kind_changed',
+        source: 1,
+        target: 0,
+        from: 'neutral',
+        to: 'lovers',
+        cause: 'step',
+      },
+      { type: 'effect_applied', effect, effectsVersion: 'effects/v2' },
+    ]);
+  });
+
+  it('creates the colonist→player edge when absent, which then fails the gates (refused)', () => {
+    const effect: SimEffect = {
+      type: 'relationship_step',
+      source: 1,
+      target: 0,
+      step: 'become_lovers',
+    };
+    const result = applyEffects(stepState([]), [effect]);
+    expect(result.state.relationships).toEqual([]);
+    expect(result.entries.map((e) => e.type)).toEqual(['relationship_step_refused']);
+  });
+
+  it('a refused step journals no effect_applied and changes nothing', () => {
+    const effect: SimEffect = {
+      type: 'relationship_step',
+      source: 1,
+      target: 0,
+      step: 'become_lovers',
+    };
+    const rels = [edge(1, 0, 29, 80)];
+    const result = applyEffects(stepState(rels), [effect]);
+    expect(result.state.relationships).toEqual(rels);
+    expect(result.entries).toEqual([
+      {
+        type: 'relationship_step_refused',
+        source: 1,
+        target: 0,
+        step: 'become_lovers',
+        reason: 'thresholds',
+      },
+    ]);
+  });
+
+  it('effects in one batch see each other: a romance bump can open the gate for a later step', () => {
+    const result = applyEffects(stepState([edge(1, 0, 30, 45)]), [
+      { type: 'relationship_delta', source: 1, target: 0, dimension: 'romance', amount: 5 },
+      { type: 'relationship_step', source: 1, target: 0, step: 'become_lovers' },
+    ]);
+    expect(result.state.relationships[0]!.kind).toBe('lovers');
+  });
+
+  it('separate ends a romance; the later derivation keeps it estranged', () => {
+    const result = applyEffects(stepState([edge(1, 0, 80, 90, 'partners', 1)]), [
+      { type: 'relationship_step', source: 1, target: 0, step: 'separate' },
+    ]);
+    expect(result.state.relationships[0]).toMatchObject({ kind: 'estranged', kindSinceDay: 3 });
+  });
+
+  it('a step does not mutate its input state', () => {
+    const state = stepState([edge(1, 0, 30, 50)]);
+    const copy = structuredClone(state);
+    applyEffects(state, [
+      { type: 'relationship_step', source: 1, target: 0, step: 'become_lovers' },
+    ]);
+    expect(state).toEqual(copy);
+  });
+
+  it('an unknown colonist is ignored without a journal entry', () => {
+    const result = applyEffects(stepState([]), [
+      { type: 'relationship_step', source: 77, target: 0, step: 'separate' },
+    ]);
+    expect(result.entries).toEqual([]);
   });
 });
