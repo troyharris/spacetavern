@@ -6,19 +6,23 @@ import { PROMPT_BUDGET_CHARS } from '../narrator/budget.js';
 import { createApp } from '../server/app.js';
 import { TAVERN_SEATS } from '../sim/tuning.js';
 import { getDiaries } from '../store/diaryRepo.js';
+import { listFollowups } from '../store/followupRepo.js';
 import { listJournal, loadGame } from '../store/gameRepo.js';
 import {
   consecutiveDayFeatures,
   IMPORTANCE_1_PROBE,
   journalDigest,
+  pacingStats,
   runColony,
+  schedulerBeats,
   type ColonyRun,
 } from './colonyHarness.js';
 
 // Phase 3 Step 11 (docs/PHASE_3_IMPLEMENTATION_PLAN.md contract 15 (b) and (c)): the network-free
 // 30-day colony run through the real orchestrator, 20 seeds, fixture AI. The uniform-casting
-// control swaps only the spotlight weights (`castParticipant` without a `spotlight` argument), so
-// it consumes the same single scheduler roll per beat as production.
+// control swaps only the spotlight weights (`castParticipant` and `castPair` without a `spotlight`
+// argument; relationships are kept so eligibility is unchanged), so it consumes the same scheduler
+// rolls per beat as production.
 
 const control = vi.hoisted(() => ({ uniform: false }));
 vi.mock('../narrator/casting.js', async (importOriginal) => {
@@ -27,8 +31,12 @@ vi.mock('../narrator/casting.js', async (importOriginal) => {
     ...original,
     castParticipant: (...args: Parameters<typeof original.castParticipant>) =>
       control.uniform
-        ? original.castParticipant(args[0], args[1], args[2])
+        ? original.castParticipant(args[0], args[1], args[2], undefined, args[4])
         : original.castParticipant(...args),
+    castPair: (...args: Parameters<typeof original.castPair>) =>
+      control.uniform
+        ? original.castPair(args[0], args[1], args[2], undefined, args[4])
+        : original.castPair(...args),
   };
 });
 
@@ -263,6 +271,93 @@ describe('colony performance (contract 15c, generous ceilings)', () => {
   });
 });
 
+const statsFor = ({ run }: SeedResult) =>
+  pacingStats(schedulerBeats(run.db, run.gameId), run.observations.budgetByDay);
+
+describe('scheduler pacing (contract 11b, Phase 4 Step 5)', () => {
+  it('fires at most the budget every evening, averaging 2.2-3.6 beats', async () => {
+    await collect();
+    let evenings = 0;
+    let beats = 0;
+    for (const r of results) {
+      const s = statsFor(r);
+      expect(s.overBudgetEvenings, `seed ${r.seed}`).toBe(0);
+      evenings += s.evenings;
+      beats += s.beats;
+    }
+    const mean = beats / evenings;
+    expect(mean).toBeGreaterThanOrEqual(2.2);
+    expect(mean).toBeLessThanOrEqual(3.6);
+  });
+
+  it('never creates a decision beat on the tick right after another decision beat', async () => {
+    await collect();
+    for (const r of results) expect(statsFor(r).decisionAfterDecision, `seed ${r.seed}`).toBe(0);
+  });
+
+  it('shares a class between adjacent beats in at most 25% of pairs', async () => {
+    await collect();
+    const all = results.map(statsFor);
+    const pairs = all.reduce((n, s) => n + s.adjacentPairs, 0);
+    const same = all.reduce((n, s) => n + s.adjacentSameClass, 0);
+    expect(pairs).toBeGreaterThan(100);
+    expect(same / pairs).toBeLessThanOrEqual(0.25);
+  });
+
+  it('mixes classes: each reachable scheduler class is at least 3% of beats', async () => {
+    await collect();
+    const counts: Record<string, number> = {};
+    for (const r of results) {
+      for (const [cls, n] of Object.entries(statsFor(r).classCounts)) {
+        counts[cls] = (counts[cls] ?? 0) + n;
+      }
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    // `colony_event` beats arrive with the event catalog (Step 7); every other class is live now.
+    for (const cls of ['colonist_player', 'tavern_decision', 'colonist_colonist', 'followup']) {
+      expect((counts[cls] ?? 0) / total, cls).toBeGreaterThanOrEqual(0.03);
+    }
+    expect(counts['colony_event'] ?? 0).toBe(0);
+  });
+
+  it('keeps follow-ups inside their window and under the live cap, consuming at least half', async () => {
+    await collect();
+    let scheduledEarly = 0;
+    let consumedEarly = 0;
+    for (const { seed, run } of results) {
+      expect(run.observations.maxLiveFollowups, `seed ${seed}`).toBeLessThanOrEqual(5);
+      const day = loadGame(run.db, run.gameId)!.day;
+      for (const f of listFollowups(run.db, run.gameId)) {
+        if (f.status === 'live') {
+          expect(f.expiresDay! >= day, `seed ${seed} follow-up ${f.id} live past expiry`).toBe(
+            true,
+          );
+        }
+        if (f.createdDay <= 23) {
+          scheduledEarly++;
+          if (f.status === 'consumed') consumedEarly++;
+        }
+      }
+    }
+    expect(scheduledEarly).toBeGreaterThan(50);
+    expect(consumedEarly / scheduledEarly).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('a seeded 14-day run shows each live class, honors budgets, and consumes a thread on a later day', async () => {
+    await collect();
+    const { run } = results[0]!;
+    const first14 = schedulerBeats(run.db, run.gameId).filter((b) => b.day <= 14);
+    const classes = new Set(first14.map((b) => b.class));
+    for (const cls of ['colonist_player', 'tavern_decision', 'colonist_colonist', 'followup']) {
+      expect(classes.has(cls), `class ${cls} within 14 days`).toBe(true);
+    }
+    const consumedLater = listFollowups(run.db, run.gameId).some(
+      (f) => f.status === 'consumed' && f.consumedBeatId !== null && f.createdDay < 14,
+    );
+    expect(consumedLater).toBe(true);
+  });
+});
+
 describe('committed 30-day report', () => {
   it('matches the report this run produces (UPDATE_GOLDEN=1 re-blesses)', async () => {
     await collect();
@@ -283,7 +378,7 @@ describe('committed 30-day report', () => {
     );
     const report = {
       description:
-        'Deterministic summary of the Phase 3 30-day colony run (docs/13). Regenerate with UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts and review the diff.',
+        'Deterministic summary of the Phase 3/4 30-day colony run (docs/13). Regenerate with UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts and review the diff.',
       seeds: { first: SEEDS[0], last: SEEDS[SEEDS.length - 1], count: SEEDS.length },
       days: DAYS,
       gates: {
@@ -323,6 +418,33 @@ describe('committed 30-day report', () => {
           requiredRatioAtMost: 0.5,
           pass: spotlight <= uniform / 2,
         },
+        schedulerPacing: (() => {
+          const all = results.map(statsFor);
+          const classCounts: Record<string, number> = {};
+          for (const s of all) {
+            for (const [cls, n] of Object.entries(s.classCounts)) {
+              classCounts[cls] = (classCounts[cls] ?? 0) + n;
+            }
+          }
+          const evenings = all.reduce((n, s) => n + s.evenings, 0);
+          const beats = all.reduce((n, s) => n + s.beats, 0);
+          const pairs = all.reduce((n, s) => n + s.adjacentPairs, 0);
+          const same = all.reduce((n, s) => n + s.adjacentSameClass, 0);
+          const followups = results.flatMap((r) => listFollowups(r.run.db, r.run.gameId));
+          return {
+            meanBeatsPerEvening: Number((beats / evenings).toFixed(3)),
+            overBudgetEvenings: all.reduce((n, s) => n + s.overBudgetEvenings, 0),
+            decisionAfterDecision: all.reduce((n, s) => n + s.decisionAfterDecision, 0),
+            adjacentSameClassShare: Number((same / pairs).toFixed(3)),
+            classCounts: Object.fromEntries(Object.entries(classCounts).sort()),
+            followups: {
+              scheduled: followups.length,
+              consumed: followups.filter((f) => f.status === 'consumed').length,
+              expired: followups.filter((f) => f.status === 'expired').length,
+              maxLive: Math.max(...results.map((r) => r.run.observations.maxLiveFollowups)),
+            },
+          };
+        })(),
         unpromptedFatigue: {
           evening: FATIGUE_DAY,
           actionsSevenAndEightAiCalls: 0,

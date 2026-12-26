@@ -1,5 +1,5 @@
 {
-  "description": "Deterministic summary of the Phase 3 30-day colony run (docs/13). Regenerate with UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts and review the diff.",
+  "description": "Deterministic summary of the Phase 3/4 30-day colony run (docs/13). Regenerate with UPDATE_GOLDEN=1 npx vitest run src/orchestrator/colonyRun.test.ts and review the diff.",
   "seeds": {
     "first": 1,
     "last": 20,
@@ -17,10 +17,10 @@
       },
       "maxPromptCharsObserved": {
         "compress_diary": 2924,
-        "daily_summary": 3939,
+        "daily_summary": 4373,
         "generate_colonist": 1033,
-        "narrate_beat": 7101,
-        "resolve_player_action": 7161
+        "narrate_beat": 12507,
+        "resolve_player_action": 12553
       },
       "violations": 0,
       "pass": true
@@ -46,11 +46,29 @@
       "pass": true
     },
     "spotlight": {
-      "consecutiveDayFeaturesSpotlight": 11,
-      "consecutiveDayFeaturesUniformControl": 29,
-      "ratio": 0.379,
+      "consecutiveDayFeaturesSpotlight": 37,
+      "consecutiveDayFeaturesUniformControl": 75,
+      "ratio": 0.493,
       "requiredRatioAtMost": 0.5,
       "pass": true
+    },
+    "schedulerPacing": {
+      "meanBeatsPerEvening": 2.652,
+      "overBudgetEvenings": 0,
+      "decisionAfterDecision": 0,
+      "adjacentSameClassShare": 0.09,
+      "classCounts": {
+        "colonist_colonist": 134,
+        "colonist_player": 465,
+        "followup": 437,
+        "tavern_decision": 555
+      },
+      "followups": {
+        "scheduled": 581,
+        "consumed": 437,
+        "expired": 74,
+        "maxLive": 5
+      }
     },
     "unpromptedFatigue": {
       "evening": 5,

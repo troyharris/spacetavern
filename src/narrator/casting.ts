@@ -21,7 +21,7 @@ function edge(edges: EdgeIndex, source: number, target: number): SimRelationship
 /** Present colonists matching the seed's casting hints. A strict seed returns only the matches
  * (possibly none); otherwise nobody matching falls back to every present colonist. */
 export function eligibleParticipants(
-  seed: BeatSeed,
+  seed: Pick<BeatSeed, 'castingHints' | 'strict'>,
   presentColonists: SimColonist[],
   relationships: readonly SimRelationship[] = [],
 ): SimColonist[] {
@@ -170,7 +170,7 @@ export function weightedPick(weights: number[], roll: number): number {
  * Consumes exactly the one supplied roll.
  */
 export function castParticipant(
-  seed: BeatSeed,
+  seed: Pick<BeatSeed, 'castingHints' | 'strict'>,
   presentColonists: SimColonist[],
   roll: number,
   spotlight?: { day: number; featured: ReadonlyMap<number, FeaturedStats> },

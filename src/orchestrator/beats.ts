@@ -1,7 +1,8 @@
 import type { AiClient } from '../ai/client.js';
 import { cyclePick } from '../content/ambient.js';
-import { BEAT_SEEDS, UNPROMPTED_SEED, UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
+import { UNPROMPTED_SEED, UNPROMPTED_SEED_ID } from '../content/beat-seeds.js';
 import { FATIGUE_LINES } from '../content/fatigue.js';
+import { SEED_RECENT_DAYS } from '../content/pacing.js';
 import { PLAYER_INPUT_MAX_CHARS, TICKS_PER_EVENING } from '../content/tuning.js';
 import {
   buildBeatBrief,
@@ -9,12 +10,19 @@ import {
   type DiaryContext,
   type HotMemory,
 } from '../narrator/brief.js';
-import { castParticipant, matchNamedParticipants, pickSeed } from '../narrator/casting.js';
+import { matchNamedParticipants } from '../narrator/casting.js';
+import {
+  budgetForRoll,
+  planTickBeat,
+  type ScheduledBeatPlan,
+  type SchedulerBeatClass,
+} from '../narrator/scheduler.js';
 import { narrateBeat, resolvePlayerAction } from '../narrator/tasks.js';
 import { isBeatWorkInFlight, trackBeatWork } from './inFlight.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import type Database from 'better-sqlite3';
 import { applyEffects } from '../sim/effects.js';
+import { isPayday } from '../sim/economy.js';
 import { rankHotMemories } from '../sim/memory.js';
 import { UNPROMPTED_ACTIONS_PER_EVENING } from '../sim/tuning.js';
 import { beginUnpromptedAction } from '../sim/unprompted.js';
@@ -23,7 +31,7 @@ import type { SimJournalEntry, SimState } from '../sim/types.js';
 import { journalPayload, type JournalPayload } from '../shared/journal.js';
 import * as beatRepo from '../store/beatRepo.js';
 import type { BeatRow } from '../store/beatRepo.js';
-import { countLive, insertFollowup } from '../store/followupRepo.js';
+import { consumeFollowup, countLive, insertFollowup, listLive } from '../store/followupRepo.js';
 import {
   appendJournal,
   getGameStatus,
@@ -35,7 +43,7 @@ import { getDiaries } from '../store/diaryRepo.js';
 import { insertMemory, memoryCandidatesByColonist } from '../store/memoryRepo.js';
 import { appendAttemptLogs, appendValidationAudit } from './aiLogging.js';
 
-// The beat lifecycle (docs/02/07/09, docs/11 tick protocol): scheduler stub -> casting -> async
+// The beat lifecycle (docs/02/07/09, docs/11 tick protocol): scheduler -> casting -> async
 // opening narration -> player resolution (or pass) -> resolved. AI calls happen OUTSIDE
 // transactions (docs/10); every state-changing step still commits atomically.
 
@@ -44,25 +52,21 @@ const AI_RETRY_MESSAGE =
   'AI did not return a valid response. Nothing was applied; this moment is preserved for retry.';
 
 /**
- * The three Phase 1-3 seeds. The legacy one-beat scheduler (removed in Phase 4 Step 5) only
- * understands single-cast decision seeds, so it keeps its original pool and draw behavior.
+ * Plans an evening (docs/07 Contract 3): one `'scheduler'` draw sets the beat budget, stored in
+ * `tavern.beat_budget_today`. It creates no beat row. The caller owns the transaction and
+ * persists the RNG position afterwards (this saves the snapshot with the post-draw position too,
+ * so a lone call is still resumable).
  */
-const LEGACY_SCHEDULER_SEED_IDS = ['confides-in-you', 'had-too-many', 'price-complaint'];
-const LEGACY_SCHEDULER_SEEDS = BEAT_SEEDS.filter((s) => LEGACY_SCHEDULER_SEED_IDS.includes(s.id));
-
-/** Draws the next evening's beat tick (3-6) and seed (docs/07 assumption). Caller persists the
- * RNG draws (via saveSnapshot/updateRngPositions) as part of its own transaction. */
-export function scheduleNextBeat(
-  db: Database.Database,
-  gameId: number,
-  day: number,
-  rng: Rng,
-): void {
-  const tickRoll = rng.next('scheduler');
-  const seedRoll = rng.next('scheduler');
-  const beatTick = 3 + Math.floor(tickRoll * 4);
-  const seed = pickSeed(LEGACY_SCHEDULER_SEEDS, seedRoll);
-  beatRepo.createScheduledBeat(db, { gameId, day, tick: beatTick, seedId: seed.id });
+export function planEvening(db: Database.Database, gameId: number, _day: number, rng: Rng): number {
+  const budget = budgetForRoll(rng.next('scheduler'));
+  const snapshot = loadGame(db, gameId);
+  if (!snapshot) throw new Error(`planEvening: no such game ${gameId}`);
+  saveSnapshot(db, {
+    ...snapshot,
+    tavern: { ...snapshot.tavern, beatBudgetToday: budget },
+    rngPositions: rng.positions(),
+  });
+  return budget;
 }
 
 /**
@@ -179,103 +183,137 @@ export function loadDiaryContexts(
   return result;
 }
 
-export type PreparedBeatFiring =
+export type PlannedBeat =
   | { kind: 'none' }
-  | { kind: 'reschedule'; beatId: number; nextTick: number }
-  | { kind: 'fire'; beatId: number; seedId: string; participantId: number; brief: BeatBrief };
+  | {
+      kind: 'fire';
+      plan: ScheduledBeatPlan;
+      /** Builds the stored brief once the beat row (and so its id) exists. */
+      brief: (beatId: number) => BeatBrief;
+    };
 
-/** Stage 1 of beat firing: take deterministic casting/RNG decisions without writing. */
-export function prepareBeatFiring(
+/**
+ * Stage 1 of beat firing (docs/07 Contract 3): decide, with draws from the persisted `'scheduler'`
+ * stream, whether this tick fires a beat. Reads only; `persistPlannedBeat` writes inside the
+ * caller's tick transaction.
+ */
+export function planBeatForTick(
   db: Database.Database,
   gameId: number,
   state: SimState,
   rng: Rng,
   playerName: string,
-): PreparedBeatFiring {
-  const scheduled = beatRepo.findScheduledBeatForDayTick(db, gameId, state.day, state.tick);
-  if (!scheduled) return { kind: 'none' };
-
-  const presentColonists = state.colonists.filter((c) => c.present);
-  if (presentColonists.length === 0) {
-    return { kind: 'reschedule', beatId: scheduled.id, nextTick: state.tick + 1 };
-  }
-
-  const seed = BEAT_SEEDS.find((s) => s.id === scheduled.seedId);
-  if (!seed) {
-    throw new Error(
-      `prepareBeatFiring: unknown beat seed id "${scheduled.seedId}" (authored content out of sync)`,
-    );
-  }
-
-  const castRoll = rng.next('scheduler');
-  const participant = castParticipant(seed, presentColonists, castRoll, {
-    day: state.day,
-    featured: beatRepo.featuredHistory(db, gameId, state.day - 7, state.day),
-  });
-  if (!participant) {
-    return { kind: 'reschedule', beatId: scheduled.id, nextTick: state.tick + 1 };
-  }
-
-  const memoriesByColonist = loadHotMemories(db, gameId, [participant.id], state.day);
-  const brief = buildBeatBrief({
-    beatId: scheduled.id,
-    seed,
-    state,
-    participantIds: [participant.id],
-    memoriesByColonist,
-    diariesByColonist: loadDiaryContexts(db, gameId, [participant.id]),
-    playerName,
-  });
-
-  return {
-    kind: 'fire',
-    beatId: scheduled.id,
-    seedId: seed.id,
-    participantId: participant.id,
-    brief,
-  };
-}
-
-/** Stage 2: persist the prepared beat decision inside the caller's tick transaction. */
-export function persistPreparedBeat(
-  db: Database.Database,
-  gameId: number,
-  state: SimState,
-  prepared: PreparedBeatFiring,
-): number | null {
-  if (prepared.kind === 'none') return null;
-  if (prepared.kind === 'reschedule') {
-    beatRepo.updateBeatTick(db, prepared.beatId, prepared.nextTick);
-    return null;
-  }
-
-  beatRepo.setBeatCast(db, prepared.beatId, [prepared.participantId], prepared.brief);
-  appendJournal(db, gameId, [
+  windowClosing = false,
+): PlannedBeat {
+  const fired = beatRepo.listFiredSchedulerBeats(db, gameId, state.day);
+  const decision = planTickBeat(
     {
       day: state.day,
       tick: state.tick,
-      type: 'beat_created',
-      payload: {
-        type: 'beat_created',
-        beatId: prepared.beatId,
-        seedId: prepared.seedId,
-        participants: [prepared.participantId],
-      },
+      windowClosing,
+      budget: state.tavern.beatBudgetToday,
+      firedToday: fired.map((b) => ({
+        seedId: b.seedId,
+        class: (b.class ?? 'colonist_player') as SchedulerBeatClass,
+        mode: b.mode,
+        tick: b.tick ?? 0,
+      })),
+      recentSeedIds: new Set(
+        beatRepo.seedIdsFiredBetween(db, gameId, state.day - SEED_RECENT_DAYS, state.day - 1),
+      ),
+      followups: listLive(db, gameId),
+      colonyEvent: null, // wired in Step 7, when the close rolls the day's event
+      presentColonists: state.colonists.filter((c) => c.present),
+      relationships: state.relationships,
+      isPayday: isPayday(state.day),
+      featured: beatRepo.featuredHistory(db, gameId, state.day - 7, state.day),
     },
-  ]);
-  return prepared.beatId;
+    () => rng.next('scheduler'),
+  );
+  if (decision.kind === 'none') return decision;
+
+  const memoriesByColonist = loadHotMemories(db, gameId, decision.participants, state.day);
+  const diariesByColonist = loadDiaryContexts(db, gameId, decision.participants);
+  return {
+    kind: 'fire',
+    plan: decision,
+    brief: (beatId) =>
+      buildBeatBrief({
+        beatId,
+        seed: { id: decision.seedId, class: decision.class, situation: decision.situation },
+        state,
+        participantIds: decision.participants,
+        memoriesByColonist,
+        diariesByColonist,
+        playerName,
+      }),
+  };
+}
+
+/**
+ * Stage 2: inside the caller's tick transaction, insert the beat (`narrating`), journal
+ * `beat_created`, and for a follow-up beat consume the follow-up and journal `followup_consumed`.
+ * Returns the new beat id, or null when nothing fired.
+ */
+export function persistPlannedBeat(
+  db: Database.Database,
+  gameId: number,
+  state: SimState,
+  planned: PlannedBeat,
+): number | null {
+  if (planned.kind === 'none') return null;
+  const { plan } = planned;
+  const beatId = beatRepo.createBeat(db, {
+    gameId,
+    day: state.day,
+    tick: state.tick,
+    seedId: plan.seedId,
+    class: plan.class,
+    mode: plan.mode,
+    participants: plan.participants,
+    brief: planned.brief,
+    followupId: plan.followupId,
+  });
+  const at = { day: state.day, tick: state.tick };
+  const entries: { day: number; tick: number; type: string; payload: JournalPayload }[] = [
+    {
+      ...at,
+      type: 'beat_created',
+      payload: journalPayload.parse({
+        type: 'beat_created',
+        beatId,
+        seedId: plan.seedId,
+        participants: plan.participants,
+        class: plan.class,
+        mode: plan.mode,
+      }),
+    },
+  ];
+  if (plan.followupId !== null) {
+    consumeFollowup(db, plan.followupId, beatId);
+    entries.push({
+      ...at,
+      type: 'followup_consumed',
+      payload: journalPayload.parse({
+        type: 'followup_consumed',
+        followupId: plan.followupId,
+        beatId,
+      }),
+    });
+  }
+  appendJournal(db, gameId, entries);
+  return beatId;
 }
 
 /** Stage 3: only after the tick transaction commits, start network-backed narration. */
-export function startPreparedBeatNarration(
+export function startBeatNarration(
   db: Database.Database,
   gameId: number,
-  prepared: PreparedBeatFiring,
+  beatId: number | null,
   aiClient: AiClient,
 ): void {
-  if (prepared.kind !== 'fire') return;
-  const work = runBeatOpening(db, gameId, prepared.beatId, aiClient);
-  trackBeatWork(prepared.beatId, work);
+  if (beatId === null) return;
+  trackBeatWork(beatId, runBeatOpening(db, gameId, beatId, aiClient));
 }
 
 /** The async opening-narration work (docs/10: AI calls happen outside transactions). */

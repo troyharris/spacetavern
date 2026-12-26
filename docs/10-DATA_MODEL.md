@@ -260,3 +260,9 @@ shoves }`. `relationship_kind_changed` gains an optional `cause` (`derived` | `s
   `beatBudgetToday`, and `colonyEventHistory`, and `BeatRow`/`FollowupRow` expose the new columns (`class`
   is read as stored, so legacy rows are `null`). No tick, close, brief, or UI behavior reads them yet;
   `economyForDay` no longer returns a full `SimEconomy` so the end-of-day step cannot drop the history.
+- 2026-12-25 — Phase 4 Step 5 started writing the migration-014 columns: `beats.class`, `beats.mode`,
+  and `beats.followup_id` on every scheduled beat; `followups.status = 'consumed'` with
+  `consumed_beat_id` (atomic with the tick transaction); and `tavern.beat_budget_today`, set by
+  `planEvening` at game creation, cast finalize, and each close. `beat_created` now carries `class`
+  and `mode`, and `followup_consumed { followupId, beatId }` is journaled (bookkeeping, not
+  player-facing). No schema change.

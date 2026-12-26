@@ -182,11 +182,6 @@ export function createUnpromptedBeat(
   return beatId;
 }
 
-/** The room was empty this tick — push the scheduled beat to the next one. */
-export function updateBeatTick(db: Database.Database, beatId: number, tick: number): void {
-  db.prepare('UPDATE beats SET tick = ? WHERE id = ?').run(tick, beatId);
-}
-
 /** Casting decided who's in it; the beat is now narrating its opening. */
 export function setBeatCast(
   db: Database.Database,
@@ -309,20 +304,6 @@ export function getBeat(db: Database.Database, beatId: number): BeatRow | undefi
   return row ? fromDbRow(row) : undefined;
 }
 
-export function findScheduledBeatForDayTick(
-  db: Database.Database,
-  gameId: number,
-  day: number,
-  tick: number,
-): BeatRow | undefined {
-  const row = db
-    .prepare(
-      `SELECT * FROM beats WHERE game_id = ? AND day = ? AND tick = ? AND status = 'scheduled'`,
-    )
-    .get(gameId, day, tick) as BeatDbRow | undefined;
-  return row ? fromDbRow(row) : undefined;
-}
-
 export function findScheduledBeatForDay(
   db: Database.Database,
   gameId: number,
@@ -353,6 +334,41 @@ export function findOpenWindow(db: Database.Database, gameId: number): BeatRow |
     )
     .get(gameId) as BeatDbRow | undefined;
   return row ? fromDbRow(row) : undefined;
+}
+
+/**
+ * Today's scheduler beats in creation order: every row of the day that is not an unprompted action
+ * and has left `scheduled` (docs/07 Contract 3 step 3). Legacy `scheduled` rows are ignored.
+ */
+export function listFiredSchedulerBeats(
+  db: Database.Database,
+  gameId: number,
+  day: number,
+): BeatRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM beats WHERE game_id = ? AND day = ? AND seed_id != 'unprompted'
+         AND status != 'scheduled' ORDER BY id`,
+    )
+    .all(gameId, day) as BeatDbRow[];
+  return rows.map(fromDbRow);
+}
+
+/** Seed ids of scheduler beats fired on days `fromDay..toDay` inclusive. */
+export function seedIdsFiredBetween(
+  db: Database.Database,
+  gameId: number,
+  fromDay: number,
+  toDay: number,
+): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT DISTINCT seed_id FROM beats WHERE game_id = ? AND day >= ? AND day <= ?
+           AND seed_id != 'unprompted' AND status != 'scheduled'`,
+      )
+      .all(gameId, fromDay, toDay) as { seed_id: string }[]
+  ).map((r) => r.seed_id);
 }
 
 export interface FeaturedHistoryEntry {

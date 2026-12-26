@@ -36,7 +36,7 @@ import {
   type ColonistInput,
 } from '../store/gameRepo.js';
 import { appendAttemptLogs } from './aiLogging.js';
-import { scheduleNextBeat } from './beats.js';
+import { planEvening } from './beats.js';
 import { getInFlightCastWork, trackCastWork } from './inFlight.js';
 
 // The cast-generation lifecycle (docs/09 Contract 8, docs/11): five sequential batches of five
@@ -273,7 +273,7 @@ export function finalizeCastGeneration(
       seedRow.seed,
       JSON.parse(positionsRow.rng_positions_json) as Record<string, number>,
     );
-    scheduleNextBeat(db, gameId, 1, rng);
+    planEvening(db, gameId, 1, rng);
 
     if (!activateGeneratedGame(db, gameId)) {
       throw new Error(`finalizeCastGeneration: game ${gameId} left generating mid-finalize`);

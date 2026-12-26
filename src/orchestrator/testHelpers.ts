@@ -1,7 +1,13 @@
 import type Database from 'better-sqlite3';
 import type { AiClient } from '../ai/client.js';
 import { buildBeatBrief } from '../narrator/brief.js';
-import { createBeat, type BeatClass, type BeatMode, type BeatStatus } from '../store/beatRepo.js';
+import {
+  createBeat,
+  findLiveBeat,
+  type BeatClass,
+  type BeatMode,
+  type BeatStatus,
+} from '../store/beatRepo.js';
 import { loadGame, saveSnapshot } from '../store/gameRepo.js';
 import { loadHotMemories } from './beats.js';
 import { snapshotToSimState } from './stateMapping.js';
@@ -91,6 +97,11 @@ export async function runTicks(
       continue;
     }
     throw new Error(`runTicks: unexpected advance failure: ${result.reason}`);
+  }
+  // The scheduler is guaranteed to fire at the last tick while budget remains, so the evening can
+  // end with a beat awaiting the keeper; settle it so the day can close.
+  if (findLiveBeat(db, gameId)?.status === 'awaiting_input') {
+    await letItPassAndSettle(db, gameId, aiClient);
   }
 }
 

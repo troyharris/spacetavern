@@ -91,11 +91,11 @@ describe('crash recovery — startup integrity check', () => {
     const db = openDb(':memory:');
     runMigrations(db);
     const gameId = ensureGame(db);
-    const scheduled = beatRepo.findScheduledBeatForDay(db, gameId, 1)!;
+    const lastTick = 8; // the scheduler always fires at the last tick while budget remains
     const before = loadGame(db, gameId)!;
     saveSnapshot(db, {
       ...before,
-      tick: scheduled.tick! - 1,
+      tick: lastTick - 1,
       colonists: before.colonists.map((colonist) => ({
         ...colonist,
         present: true,
@@ -115,18 +115,18 @@ describe('crash recovery — startup integrity check', () => {
 
     expect(loadGame(db, gameId)).toEqual(priorSnapshot);
     expect(listJournal(db, gameId)).toEqual(priorJournal);
-    expect(beatRepo.getBeat(db, scheduled.id)?.status).toBe('scheduled');
+    expect(beatRepo.listFiredSchedulerBeats(db, gameId, 1)).toEqual([]);
   });
 
   it('leaves a complete pending beat when the process stops after commit but before AI startup', () => {
     const db = openDb(':memory:');
     runMigrations(db);
     const gameId = ensureGame(db);
-    const scheduled = beatRepo.findScheduledBeatForDay(db, gameId, 1)!;
+    const lastTick = 8; // the scheduler always fires at the last tick while budget remains
     const before = loadGame(db, gameId)!;
     saveSnapshot(db, {
       ...before,
-      tick: scheduled.tick! - 1,
+      tick: lastTick - 1,
       colonists: before.colonists.map((colonist) => ({
         ...colonist,
         present: true,
@@ -142,8 +142,8 @@ describe('crash recovery — startup integrity check', () => {
       }),
     ).toThrow('injected crash before AI');
 
-    expect(loadGame(db, gameId)?.tick).toBe(scheduled.tick);
-    const pending = beatRepo.getBeat(db, scheduled.id);
+    expect(loadGame(db, gameId)?.tick).toBe(lastTick);
+    const pending = beatRepo.findLiveBeat(db, gameId);
     expect(pending?.status).toBe('narrating');
     expect(pending?.brief).toBeTruthy();
     expect(listJournal(db, gameId).some((row) => row.type === 'beat_created')).toBe(true);

@@ -124,16 +124,15 @@ describe('insolvency → bankruptcy through the orchestrator', () => {
     expect(types(gameId)).not.toContain('bankruptcy_declared');
   });
 
-  it('schedules no further beat for a finished game', async () => {
+  it('plans no further evening for a finished game', async () => {
     const gameId = ensureGame(db);
     await driveToBankruptcy(gameId);
     const future = db.prepare('SELECT id FROM beats WHERE game_id = ? AND day > 4').all(gameId);
     expect(future).toEqual([]);
-    // Contrast: an ordinary close does schedule the next day's beat.
+    // Contrast: an ordinary close plans the next evening (a second budget draw).
     const other = ensureGameForContrast();
-    expect(
-      db.prepare('SELECT id FROM beats WHERE game_id = ? AND day = 2').all(other).length,
-    ).toBeGreaterThan(0);
+    expect(loadGame(db, other)!.rngPositions.scheduler).toBe(2);
+    expect(loadGame(db, gameId)!.status).toBe('finished');
   });
 
   it('rejects every gameplay mutation on a finished game and changes nothing', async () => {

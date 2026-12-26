@@ -51,13 +51,13 @@ import {
 import {
   expireUnfiredBeat,
   getPendingBeat,
-  persistPreparedBeat,
-  prepareBeatFiring,
+  persistPlannedBeat,
+  planBeatForTick,
   runBeatClosing,
-  type PreparedBeatFiring,
+  type PlannedBeat,
   resumeStuckBeatIfNeeded,
-  scheduleNextBeat,
-  startPreparedBeatNarration,
+  planEvening,
+  startBeatNarration,
 } from './beats.js';
 import { mergeStateIntoSnapshot, snapshotToSimState } from './stateMapping.js';
 import { getInFlightSummaryWork, trackBeatWork, trackSummaryWork } from './inFlight.js';
@@ -134,7 +134,7 @@ export function createNewGame(
     ]);
 
     const rng = createRng(seed);
-    scheduleNextBeat(db, gameId, 1, rng);
+    planEvening(db, gameId, 1, rng);
     saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
 
     return gameId;
@@ -209,9 +209,14 @@ export function advance(
     journalPayload.parse(entry),
   );
   // A closing window occupies this tick's one beat slot: nothing new fires (docs/07 Contract 1).
-  const preparedBeat: PreparedBeatFiring = openWindow
-    ? { kind: 'none' }
-    : prepareBeatFiring(db, gameId, tickResult.state, rng, snapshot.player.name);
+  const plannedBeat: PlannedBeat = planBeatForTick(
+    db,
+    gameId,
+    tickResult.state,
+    rng,
+    snapshot.player.name,
+    openWindow !== undefined,
+  );
 
   const commit = db.transaction(() => {
     const newSnapshot = mergeStateIntoSnapshot(snapshot, tickResult.state, rng.positions());
@@ -227,18 +232,18 @@ export function advance(
       })),
     );
     hooks.afterTickPersistence?.();
-    persistPreparedBeat(db, gameId, tickResult.state, preparedBeat);
+    const firedBeatId = persistPlannedBeat(db, gameId, tickResult.state, plannedBeat);
     if (openWindow) setBeatClosing(db, openWindow.id);
-    return ids;
+    return { ids, firedBeatId };
   });
-  const ids = commit();
+  const { ids, firedBeatId } = commit();
 
   hooks.afterCommitBeforeAi?.();
-  startPreparedBeatNarration(db, gameId, preparedBeat, aiClient);
+  startBeatNarration(db, gameId, firedBeatId, aiClient);
   if (openWindow) {
     trackBeatWork(openWindow.id, runBeatClosing(db, gameId, openWindow.id, aiClient));
   }
-  const beatPending = preparedBeat.kind === 'fire' || openWindow !== undefined;
+  const beatPending = firedBeatId !== null || openWindow !== undefined;
 
   return {
     ok: true,
@@ -534,7 +539,7 @@ export async function closeDay(
       // Bankruptcy commits with the close, before any network call; no further beat is scheduled.
       markGameFinished(db, gameId, endOfDayResult.ending.reason, endOfDayResult.ending.day);
     } else {
-      scheduleNextBeat(db, gameId, endOfDayResult.state.day, rng);
+      planEvening(db, gameId, endOfDayResult.state.day, rng);
     }
     saveSnapshot(db, { ...loadGame(db, gameId)!, rngPositions: rng.positions() });
     createPendingSummary(db, {

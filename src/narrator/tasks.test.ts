@@ -4,6 +4,7 @@ import { BEAT_SEEDS, UNPROMPTED_SEED } from '../content/beat-seeds.js';
 import { STARTER_CAST } from '../content/starter-cast.js';
 import type { SimColonist, SimState } from '../sim/types.js';
 import { buildBeatBrief } from './brief.js';
+import { continuingThreadSituation, CONTINUING_THREAD_SEED_ID } from './scheduler.js';
 import { dailySummary, narrateBeat, resolvePlayerAction } from './tasks.js';
 
 function presentColonist(id: number, overrides: Partial<SimColonist> = {}): SimColonist {
@@ -140,6 +141,83 @@ describe('narrateBeat — prompt assembly (golden; review diffs before re-blessi
     );
     expect(capturedSystem).toMatchSnapshot();
     expect(capturedUser).toMatchSnapshot();
+  });
+});
+
+describe('narrateBeat — scheduler briefs (golden; review diffs before re-blessing)', () => {
+  async function capture(
+    brief: ReturnType<typeof buildBeatBrief>,
+    mode: 'decision' | 'autonomous' | 'window',
+    present: number[],
+  ) {
+    let system = '';
+    let user = '';
+    const client = createFixtureAiClient({
+      narrate_beat: (request) => {
+        system = request.system;
+        user = request.user;
+        return JSON.stringify({ narration: 'The moment arrives.', effects: [] });
+      },
+    });
+    const result = await narrateBeat(client, brief, present, [1, 2], FOLLOWUPS, undefined, {
+      mode,
+      phase: 'opening',
+    });
+    expect(result.outcome).toBe('ok');
+    return { system, user };
+  }
+
+  const bothPresent = (): SimState => ({
+    ...fixtureState(),
+    colonists: [presentColonist(1), presentColonist(2)],
+  });
+
+  it('a tavern decision names no participant and lists no hot context', async () => {
+    const brief = buildBeatBrief({
+      beatId: 4,
+      seed: seedById('company-rep-cut'),
+      state: bothPresent(),
+      participantIds: [],
+      memoriesByColonist: {},
+      playerName: 'Riley',
+    });
+    expect(brief).toMatchObject({ class: 'tavern_decision', participants: [] });
+    const { system, user } = await capture(brief, 'decision', [1, 2]);
+    expect(system).toMatchSnapshot();
+    expect(user).toMatchSnapshot();
+  });
+
+  it('a pair brief carries both participants’ hot context', async () => {
+    const brief = buildBeatBrief({
+      beatId: 5,
+      seed: seedById('argument-flares'),
+      state: bothPresent(),
+      participantIds: [1, 2],
+      memoriesByColonist: { 2: [{ text: 'Was shorted on a shift.', importance: 3, day: 1 }] },
+      playerName: 'Riley',
+    });
+    expect(brief.participants).toEqual([1, 2]);
+    const { system, user } = await capture(brief, 'window', [1, 2]);
+    expect(system).toMatchSnapshot();
+    expect(user).toMatchSnapshot();
+  });
+
+  it('a follow-up brief wraps the stored hint in the authored situation', async () => {
+    const brief = buildBeatBrief({
+      beatId: 6,
+      seed: {
+        id: CONTINUING_THREAD_SEED_ID,
+        class: 'followup',
+        situation: continuingThreadSituation('The missing crate comes up again.', 'decision'),
+      },
+      state: bothPresent(),
+      participantIds: [2],
+      memoriesByColonist: {},
+      playerName: 'Riley',
+    });
+    const { system, user } = await capture(brief, 'decision', [1, 2]);
+    expect(system).toMatchSnapshot();
+    expect(user).toMatchSnapshot();
   });
 });
 

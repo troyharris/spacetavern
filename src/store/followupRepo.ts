@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3';
 
 // store/ has no game logic (docs/11). Follow-ups are stored here; validation clamps them
-// (narrator), the close transaction expires them (`expireThrough`), and the scheduler that consumes
-// them lands in Phase 4 Step 5.
+// (narrator), the close transaction expires them (`expireThrough`), and the scheduler's tick
+// transaction consumes them (`consumeFollowup`).
 
 export interface FollowupRow {
   id: number;
@@ -113,4 +113,14 @@ export function expireThrough(db: Database.Database, gameId: number, newDay: num
   const mark = db.prepare(`UPDATE followups SET status = 'expired' WHERE id = ?`);
   for (const id of ids) mark.run(id);
   return ids;
+}
+
+/** The scheduler fired this follow-up as a beat: `live` -> `consumed`, atomic with the tick. */
+export function consumeFollowup(db: Database.Database, followupId: number, beatId: number): void {
+  const changed = db
+    .prepare(
+      `UPDATE followups SET status = 'consumed', consumed_beat_id = ? WHERE id = ? AND status = 'live'`,
+    )
+    .run(beatId, followupId).changes;
+  if (changed !== 1) throw new Error(`consumeFollowup: follow-up ${followupId} is not live`);
 }

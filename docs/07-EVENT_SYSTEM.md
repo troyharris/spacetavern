@@ -118,3 +118,18 @@ today's`; a follow-up is `3` (× 0.25 on a class repeat); `colony-news` is `4`. 
   - **Witness effects** (resolves the `03` question): effect-driven only. There is no deterministic
     witness step; non-participants change only through effects the narrator proposes and the validator
     allows.
+- 2026-12-25 — Phase 4 Step 5 implemented the scheduler exactly as Contract 3 specifies
+  (`narrator/scheduler.ts`, `content/pacing.ts`, `orchestrator/beats.ts`). `planEvening` replaced
+  `scheduleNextBeat` and `planBeatForTick` replaced `prepareBeatFiring`; leftover legacy `scheduled`
+  rows are ignored and expired at close. Notes where the code had to choose:
+  - **`colony-news` is wired but inert.** `planBeatForTick` passes `colonyEvent: null` until Step 7
+    rolls the day's event; the candidate, its weight, and its one cast draw are unit-tested.
+  - **Follow-up eligibility.** `expires_day` null (only possible for rows no migration backfilled)
+    reads as unbounded. A follow-up beat's participants are its present colonist participants; the
+    keeper is never a beat participant. The consuming transaction fails loudly if the follow-up is
+    no longer `live`.
+  - **Zero-participant beats.** Tavern-decision seeds that cast nobody produce a brief with empty
+    hot context; the UI prompt reads "SOMEONE IS WAITING" until a later UI step words it for them.
+  - **Spotlight scope.** The Phase 3 consecutive-day gate counts only spotlight-cast beats;
+    follow-up beats are excluded because the thread, not casting, chooses their participants
+    (`13`).

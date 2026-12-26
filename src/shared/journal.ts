@@ -260,12 +260,24 @@ export const followupExpiredPayload = z.object({
   followupId: z.number().int(),
 });
 
-// Beat lifecycle + day cycle journal entries (docs/07/08/09, Chunk 5 orchestrator).
+// Bookkeeping (not player-facing): the scheduler fired a live follow-up as a beat (docs/07).
+export const followupConsumedPayload = z.object({
+  type: z.literal('followup_consumed'),
+  followupId: z.number().int(),
+  beatId: z.number().int(),
+});
+
+// Beat lifecycle + day cycle journal entries (docs/07/08/09, Chunk 5 orchestrator). `class` and
+// `mode` are absent on rows journaled before Phase 4.
 export const beatCreatedPayload = z.object({
   type: z.literal('beat_created'),
   beatId: z.number().int(),
   seedId: z.string(),
   participants: z.array(z.number().int()),
+  class: z
+    .enum(['colonist_player', 'tavern_decision', 'colonist_colonist', 'colony_event', 'followup'])
+    .optional(),
+  mode: z.enum(['decision', 'autonomous', 'window']).optional(),
 });
 
 export const beatOpenedPayload = z.object({
@@ -402,6 +414,7 @@ export const journalPayload = z.discriminatedUnion('type', [
   memoryAddedPayload,
   followupScheduledPayload,
   followupExpiredPayload,
+  followupConsumedPayload,
   relationshipKindChangedPayload,
   offscreenDaySimulatedPayload,
   beatCreatedPayload,
@@ -451,6 +464,7 @@ export type OffscreenDaySimulatedPayload = z.infer<typeof offscreenDaySimulatedP
 export type RelationshipKindChangedPayload = z.infer<typeof relationshipKindChangedPayload>;
 export type FollowupScheduledPayload = z.infer<typeof followupScheduledPayload>;
 export type FollowupExpiredPayload = z.infer<typeof followupExpiredPayload>;
+export type FollowupConsumedPayload = z.infer<typeof followupConsumedPayload>;
 export type BeatCreatedPayload = z.infer<typeof beatCreatedPayload>;
 export type BeatOpenedPayload = z.infer<typeof beatOpenedPayload>;
 export type CastBatchGeneratedPayload = z.infer<typeof castBatchGeneratedPayload>;

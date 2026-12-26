@@ -159,7 +159,7 @@ describe('follow-up hardening (Phase 4 Step 2)', () => {
     const { db, gameId } = setupGame();
     const id = insertFollowup(db, gameId, {
       hint: 'Short-lived.',
-      participants: [2],
+      participants: [9999], // nobody present, so the scheduler never consumes it
       earliestDay: 2,
       expiresDay: 2,
       createdDay: 1,

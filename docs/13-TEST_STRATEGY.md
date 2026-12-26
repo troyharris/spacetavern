@@ -178,3 +178,19 @@ A one-page checklist per milestone: is an evening fun? does pacing drag? do cons
     `daily_summary`, and `draft_player_backstory`. Keeper-run at Step 11; costs money; never in CI.
   - **Goldens.** The sim golden moves only if a step changes starter-evening output (it should not); each
     re-bless lists the files and why. The migration corpus adds a schema-13 `phase3.db` in Step 10.
+- 2026-12-25 — Phase 4 Step 5 added the scheduler tests and the pacing gates that are reachable
+  before colony events exist. `narrator/scheduler.test.ts` pins budget mapping at 0.25/0.75, each
+  guard in order with its draw count, the fire probability and tick-8 guarantee, cooldown, class
+  repeat, seed recency, once-per-evening, follow-up eligibility, and the window downgrade.
+  `orchestrator/beats.test.ts` covers legacy-row handling, atomic consumption, and a restart at every
+  tick. `colonyRun.test.ts` asserts the Contract 11(b) pacing bullets over the same 20×30-day run
+  (budget honored, mean 2.2–3.6, no decision-after-decision, ≤ 25% same-class neighbors, each live
+  class ≥ 3%, follow-ups inside their window, live count ≤ 5, ≥ 50% consumed). The `colony_event`
+  class share and the colony-event bullets arrive with Step 7. The colony fixture AI now schedules a
+  follow-up on about a third of resolutions so those bullets are exercised. **Scope note:** the
+  Phase 3 spotlight gate now excludes follow-up beats from its consecutive-day count, because a
+  follow-up's participants are fixed by the thread rather than drawn by casting; the control still
+  swaps only the spotlight weights (`castParticipant` and `castPair`, relationships kept). The
+  ratio is 0.493 against the 0.5 limit, deliberately re-blessed in `colony-30-day.json`.
+  Canonical fixtures **the missing crate** and **the company rep** live in
+  `orchestrator/schedulerFixtures.test.ts`.

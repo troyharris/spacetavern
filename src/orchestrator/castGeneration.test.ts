@@ -137,7 +137,8 @@ describe('sequential batch lifecycle', () => {
     expect(new Set(snapshot.colonists.map((c) => c.name)).size).toBe(25);
     expect(snapshot.tavern.upkeep).toBe(GENERATED_CAST_DAILY_UPKEEP);
     expect(snapshot.menu.length).toBeGreaterThan(0);
-    expect(findScheduledBeatForDay(db, gameId, 1)).toBeDefined();
+    expect([2, 3, 4]).toContain(snapshot.tavern.beatBudgetToday);
+    expect(findScheduledBeatForDay(db, gameId, 1)).toBeUndefined();
 
     const types = journalTypes(gameId);
     expect(types.filter((t) => t === 'cast_batch_generated')).toHaveLength(5);
@@ -169,12 +170,11 @@ describe('sequential batch lifecycle', () => {
     }
   });
 
-  it('persists the RNG positions: cast draws plus the day-1 scheduler draws', async () => {
+  it('persists the RNG positions: cast draws plus the day-1 budget draw', async () => {
     const gameId = newGame(5);
     await startCastGeneration(db, gameId, client());
     const rng = createRng(5);
     rollCastArchetypes(rng, CAST_ROSTER);
-    rng.next('scheduler');
     rng.next('scheduler');
     expect(loadGame(db, gameId)!.rngPositions).toEqual(rng.positions());
   });
@@ -269,7 +269,7 @@ describe('crash seams', () => {
     await runCastGeneration(db, gameId, client());
     expect(JSON.stringify(loadGame(db, gameId))).toBe(before);
     expect(journalTypes(gameId)).toEqual(journalBefore);
-    expect(findScheduledBeatForDay(db, gameId, 1)).toBeDefined();
+    expect([2, 3, 4]).toContain(loadGame(db, gameId)!.tavern.beatBudgetToday);
   });
 });
 

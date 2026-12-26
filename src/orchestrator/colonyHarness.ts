@@ -10,6 +10,7 @@ import { listCompressions } from '../store/compressionRepo.js';
 import { openDb } from '../store/db.js';
 import { getDiaries } from '../store/diaryRepo.js';
 import { listJournal, loadGame, saveSnapshot } from '../store/gameRepo.js';
+import { countLive } from '../store/followupRepo.js';
 import { insertMemory } from '../store/memoryRepo.js';
 import { runMigrations } from '../store/migrations/index.js';
 import { createGeneratingGame, startCastGeneration } from './castGeneration.js';
@@ -89,7 +90,7 @@ export function createColonyAi(): ColonyAi {
     resolve_player_action: (r) => {
       record(r);
       // Stress the bio-fact cap: three fresh facts per resolution on the first present colonists.
-      const effects = roomOccupantIds(r.user)
+      const effects: Record<string, unknown>[] = roomOccupantIds(r.user)
         .slice(0, 3)
         .map((colonistId) => ({
           type: 'update_bio_fact',
@@ -97,6 +98,20 @@ export function createColonyAi(): ColonyAi {
           op: 'add',
           text: `Remembered detail ${promptHash(r.user)}-${colonistId}.`,
         }));
+      // About a third of resolutions leave a thread (clamped to [day + 1, day + 14] by the
+      // validator), so follow-up consumption, expiry, and the live cap are exercised.
+      const occupants = roomOccupantIds(r.user);
+      const hash = parseInt(promptHash(r.user), 36);
+      if (occupants.length > 0 && hash % 3 === 0) {
+        const who = occupants[Math.floor(hash / 3) % occupants.length]!;
+        effects.push({
+          type: 'schedule_followup',
+          hint: `Something left unsaid with ${who}.`,
+          participants: [who],
+          earliestDay: 1,
+          expiresDay: null,
+        });
+      }
       return JSON.stringify({ narration: 'The moment passes.', stance: 'played', effects });
     },
     daily_summary: (r) => {
@@ -124,6 +139,10 @@ const PLAN = [
 ];
 
 export interface ColonyObservations {
+  /** The evening beat budget in force at the start of each day (docs/07 Contract 3). */
+  budgetByDay: Record<number, number>;
+  /** Most live follow-ups seen at any night's close. */
+  maxLiveFollowups: number;
   /** Every prompt exceeding its task budget. Must stay empty. */
   budgetViolations: { task: string; chars: number; budget: number }[];
   /** Largest diary (words) seen at the end of each settled night, by day. */
@@ -195,6 +214,8 @@ export async function runColony(options: ColonyRunOptions): Promise<ColonyRun> {
   const gameId = await createColonyGame(db, options.seed, ai);
 
   const obs: ColonyObservations = {
+    budgetByDay: {},
+    maxLiveFollowups: 0,
     budgetViolations: [],
     maxDiaryWordsByDay: {},
     firstCompressionDay: null,
@@ -210,6 +231,7 @@ export async function runColony(options: ColonyRunOptions): Promise<ColonyRun> {
   for (let day = 1; day <= options.days; day++) {
     const start = loadGame(db, gameId)!;
     if (start.status !== 'active') throw new Error(`colonyHarness: game finished on day ${day}`);
+    obs.budgetByDay[day] = start.tavern.beatBudgetToday;
     // Keep the tavern solvent: this run measures the colony, not the economy (gate 15a does that).
     saveSnapshot(db, {
       ...start,
@@ -242,9 +264,19 @@ export async function runColony(options: ColonyRunOptions): Promise<ColonyRun> {
     let acted = false;
     for (let guard = 0; guard < 200; guard++) {
       const snap = loadGame(db, gameId)!;
-      if (snap.tick >= TICKS_PER_EVENING) break;
+      const pending = getPendingBeat(db, gameId);
+      // The scheduler can fire at the last tick, so the evening ends only once its beat is settled.
+      if (snap.tick >= TICKS_PER_EVENING && !pending) break;
 
-      if (getPendingBeat(db, gameId)) {
+      if (pending?.status === 'window_open') {
+        // An open window never blocks: on even days the keeper steps in, otherwise it closes on
+        // the next advance.
+        if (day % 2 === 0) {
+          const out = await actUnpromptedAndSettle(db, gameId, 'I step between them.', ai);
+          if (!out.ok) throw new Error(`colonyHarness: intervention failed: ${out.reason}`);
+          continue;
+        }
+      } else if (pending) {
         await settleBeatWork(db, gameId);
         // Alternate between answering and letting it pass so both paths run.
         const out =
@@ -299,6 +331,7 @@ export async function runColony(options: ColonyRunOptions): Promise<ColonyRun> {
     await settleNight(db, gameId);
 
     // Per-night observations.
+    obs.maxLiveFollowups = Math.max(obs.maxLiveFollowups, countLive(db, gameId));
     const snap = loadGame(db, gameId)!;
     const diaries = getDiaries(
       db,
@@ -348,18 +381,88 @@ export function journalDigest(db: Db, gameId: number) {
 
 /**
  * For each colonist, the number of consecutive-day pairs on which they were the featured beat
- * participant (non-unprompted beats only).
+ * participant. Counts only beats the spotlight casts: unprompted actions and follow-up beats are
+ * excluded (a follow-up's participants are fixed by the thread, not drawn by casting, docs/07).
  */
 export function consecutiveDayFeatures(db: Db, gameId: number): number {
   const rows = db
     .prepare(
       `SELECT b.day AS day, CAST(j.value AS INTEGER) AS colonist_id
          FROM beats b, json_each(b.participants_json) j
-        WHERE b.game_id = ? AND b.seed_id != 'unprompted'`,
+        WHERE b.game_id = ? AND b.seed_id NOT IN ('unprompted', 'continuing-thread')`,
     )
     .all(gameId) as { day: number; colonist_id: number }[];
   const keys = new Set(rows.map((r) => `${r.colonist_id}:${r.day}`));
   let pairs = 0;
   for (const r of rows) if (keys.has(`${r.colonist_id}:${r.day + 1}`)) pairs++;
   return pairs;
+}
+
+export interface PacingBeat {
+  day: number;
+  tick: number;
+  class: string;
+  mode: string;
+  seedId: string;
+}
+
+/** Every scheduler beat (not unprompted, not a legacy scheduled row), in creation order. */
+export function schedulerBeats(db: Db, gameId: number): PacingBeat[] {
+  return (
+    db
+      .prepare(
+        `SELECT day, tick, COALESCE(class, 'colonist_player') AS class, mode, seed_id AS seedId
+           FROM beats WHERE game_id = ? AND seed_id != 'unprompted' AND status != 'scheduled'
+          ORDER BY id`,
+      )
+      .all(gameId) as PacingBeat[]
+  ).map((b) => ({ ...b }));
+}
+
+export interface PacingStats {
+  evenings: number;
+  beats: number;
+  meanPerEvening: number;
+  overBudgetEvenings: number;
+  decisionAfterDecision: number;
+  adjacentPairs: number;
+  adjacentSameClass: number;
+  classCounts: Record<string, number>;
+}
+
+/** The Contract 11(b) pacing measurements for one run. */
+export function pacingStats(
+  beats: readonly PacingBeat[],
+  budgetByDay: Record<number, number>,
+): PacingStats {
+  const byDay = new Map<number, PacingBeat[]>();
+  for (const b of beats) byDay.set(b.day, [...(byDay.get(b.day) ?? []), b]);
+  const stats: PacingStats = {
+    evenings: Object.keys(budgetByDay).length,
+    beats: beats.length,
+    meanPerEvening: 0,
+    overBudgetEvenings: 0,
+    decisionAfterDecision: 0,
+    adjacentPairs: 0,
+    adjacentSameClass: 0,
+    classCounts: {},
+  };
+  for (const [day, budget] of Object.entries(budgetByDay)) {
+    if ((byDay.get(Number(day))?.length ?? 0) > budget) stats.overBudgetEvenings++;
+  }
+  for (const todays of byDay.values()) {
+    for (let i = 0; i < todays.length; i++) {
+      const b = todays[i]!;
+      stats.classCounts[b.class] = (stats.classCounts[b.class] ?? 0) + 1;
+      const prev = todays[i - 1];
+      if (!prev) continue;
+      stats.adjacentPairs++;
+      if (prev.class === b.class) stats.adjacentSameClass++;
+      if (prev.mode === 'decision' && b.mode === 'decision' && b.tick === prev.tick + 1) {
+        stats.decisionAfterDecision++;
+      }
+    }
+  }
+  stats.meanPerEvening = stats.evenings === 0 ? 0 : stats.beats / stats.evenings;
+  return stats;
 }

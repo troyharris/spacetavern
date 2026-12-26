@@ -164,12 +164,15 @@ async function drive(db: Db, gameId: number, script: Script, ctx: DriveContext):
       if (!o.ok) throw new Error(`open: ${o.reason}`);
       continue;
     }
+    // The scheduler can fire at the last tick, so a pending beat is answered at any tick; an
+    // open window does not block and closes on the next advance.
+    const pendingBeat = getPendingBeat(db, gameId);
+    if (pendingBeat && pendingBeat.status !== 'window_open') {
+      await settleBeatWork(db, gameId);
+      await letItPassAndSettle(db, gameId, ai);
+      continue;
+    }
     if (snap.tick < TICKS_PER_EVENING) {
-      if (getPendingBeat(db, gameId)) {
-        await settleBeatWork(db, gameId);
-        await letItPassAndSettle(db, gameId, ai);
-        continue;
-      }
       if (script.forceCash !== undefined) {
         saveSnapshot(db, {
           ...snap,
@@ -606,12 +609,15 @@ describe('crash matrix (Phase 3): summary-with-diaries and compression apply', (
         saveSnapshot(db, { ...snap, tick: 1 }); // seeded: never seed twice
         continue;
       }
+      // The scheduler can fire at the last tick, so a pending beat is answered at any tick; an
+      // open window does not block and closes on the next advance.
+      const pendingBeat = getPendingBeat(db, gameId);
+      if (pendingBeat && pendingBeat.status !== 'window_open') {
+        await settleBeatWork(db, gameId);
+        await letItPassAndSettle(db, gameId, ai);
+        continue;
+      }
       if (snap.tick < TICKS_PER_EVENING) {
-        if (getPendingBeat(db, gameId)) {
-          await settleBeatWork(db, gameId);
-          await letItPassAndSettle(db, gameId, ai);
-          continue;
-        }
         const r = advance(db, gameId, ai);
         if (r.ok && r.beatPending) await settleBeatWork(db, gameId);
         else if (!r.ok && r.reason !== 'beat_pending') throw new Error(`advance: ${r.reason}`);

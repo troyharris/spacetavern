@@ -271,7 +271,11 @@ describe('server routes — end-to-end via HTTP', () => {
       // The pending beat names its participant (docs/12: "> OKAFOR IS WAITING —"), not a
       // guess at whoever happens to be present — see the colonistName fix.
       const polled = await getJson(`/api/games/${gameId}/beat`);
-      expect(polled.body.pendingBeat?.colonistName).toBeTruthy();
+      // (A tavern-decision beat has no colonist participant, so it names no one.)
+      const pendingRow = getBeat(db, polled.body.pendingBeat!.beatId)!;
+      if (pendingRow.participants.length > 0) {
+        expect(polled.body.pendingBeat?.colonistName).toBeTruthy();
+      }
 
       const responded = await postJson(`/api/games/${gameId}/respond`, {
         text: 'I nod and say nothing.',
@@ -280,6 +284,7 @@ describe('server routes — end-to-end via HTTP', () => {
       await waitForBeatStatus(gameId, (status) => status === null);
     }
     expect(sawBeatPending).toBe(true);
+    await settleLastTickBeat(gameId);
 
     const overResult = await postJson(`/api/games/${gameId}/advance`);
     expect(overResult.status).toBe(409);
@@ -351,6 +356,7 @@ describe('server routes — end-to-end via HTTP', () => {
       await postJson(`/api/games/${gameId}/pass`);
       await waitForBeatStatus(gameId, (status) => status === null);
     }
+    await settleLastTickBeat(gameId);
 
     failSummary = true;
     const failedClose = await postJson(`/api/games/${gameId}/close-day`);
@@ -558,6 +564,17 @@ async function finishEveningOverHttp(gameId: number): Promise<void> {
       ticksRun++;
       continue;
     }
+    await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
+    await postJson(`/api/games/${gameId}/pass`);
+    await waitForBeatStatus(gameId, (status) => status === null);
+  }
+  await settleLastTickBeat(gameId);
+}
+
+/** The scheduler can fire at the last tick; the keeper answers it so the day can close. */
+async function settleLastTickBeat(gameId: number): Promise<void> {
+  const beat = await getJson(`/api/games/${gameId}/beat`);
+  if (beat.body.pendingBeat) {
     await waitForBeatStatus(gameId, (status) => status === 'awaiting_input');
     await postJson(`/api/games/${gameId}/pass`);
     await waitForBeatStatus(gameId, (status) => status === null);
